@@ -20,7 +20,7 @@ import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
 import { formatCurrency } from "@/lib/format-currency";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,6 +59,12 @@ const STATUS_OPTIONS: OrderStatus[] = [
   "CANCELLED",
   "REFUNDED",
   "PARTIALLY_REFUNDED",
+  // Pedidos por transferencia (apartado).
+  "AWAITING_DEPOSIT",
+  "DEPOSIT_UNDER_REVIEW",
+  "RESERVED",
+  "READY",
+  "BALANCE_UNDER_REVIEW",
 ];
 
 export default function OrdersPage() {
@@ -135,8 +141,9 @@ export default function OrdersPage() {
       const q = query.trim().toLowerCase();
       return (
         order.orderNumber.toLowerCase().includes(q) ||
-        order.email.toLowerCase().includes(q) ||
-        order.shippingAddress.fullName.toLowerCase().includes(q)
+        (order.email ?? "").toLowerCase().includes(q) ||
+        (order.shippingAddress?.fullName ?? "").toLowerCase().includes(q) ||
+        (order.customerName ?? "").toLowerCase().includes(q)
       );
     });
   }, [visibleOrders, query, statusFilter, shippingMethodFilter]);
@@ -173,6 +180,11 @@ export default function OrdersPage() {
                 : "Cargando órdenes desde la API..."}
           </p>
         </div>
+        {canOperate && (
+          <Link href="/ordenes/nueva" className={buttonVariants({ variant: "default" })}>
+            Nuevo apartado
+          </Link>
+        )}
         {/* Atención al cliente no exporta el reporte de producción: no es parte de lo suyo. */}
         {canOperate && visibleOrders && visibleOrders.length > 0 && (
           <Button type="button" variant="outline" className="gap-1.5" onClick={() => setExportOpen(true)}>
@@ -349,11 +361,11 @@ export default function OrdersPage() {
                       </Link>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      {order.shippingAddress.fullName}
-                      <div className="text-xs">{order.email}</div>
+                      {order.shippingAddress?.fullName ?? "—"}
+                      <div className="text-xs">{order.email ?? "Sin correo"}</div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      {order.shippingMethod}
+                      {order.shippingMethod ?? "—"}
                       {order.shippingMethodDescription && (
                         <div className="text-xs">{order.shippingMethodDescription}</div>
                       )}

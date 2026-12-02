@@ -78,6 +78,14 @@ export default function OrderPrintPage() {
   }
 
   const address = order.shippingAddress;
+  // Sin dirección no hay nada que enviar todavía (pedido apartado sin liquidar).
+  if (!address) {
+    return (
+      <div className="p-8 text-sm text-neutral-600">
+        Este pedido aún no tiene dirección de envío (se captura al liquidar el saldo).
+      </div>
+    );
+  }
   const streetLine = [address.street, address.extNumber, address.intNumber && `Int. ${address.intNumber}`]
     .filter(Boolean)
     .join(" ");
@@ -136,7 +144,7 @@ export default function OrderPrintPage() {
             <p className="text-[11px] font-medium tracking-[0.16em] text-neutral-500 uppercase">
               Envío
             </p>
-            <p className="mt-1.5">{order.shippingMethodDescription ?? order.shippingMethod}</p>
+            <p className="mt-1.5">{order.shippingMethodDescription ?? order.shippingMethod ?? ""}</p>
             {order.carrier && <p className="text-neutral-600">Paquetería: {order.carrier}</p>}
           </div>
         </section>

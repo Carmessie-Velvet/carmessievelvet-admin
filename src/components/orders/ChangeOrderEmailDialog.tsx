@@ -78,7 +78,7 @@ function ChangeOrderEmailForm({
   const isValidEmail = emailSchema.safeParse(trimmedEmail).success;
   // La API ya normaliza a minúsculas, así que "A@x.com" y "a@x.com" son el
   // mismo correo — igual que ella, se rechaza antes de ir a la red.
-  const isSameEmail = trimmedEmail.toLowerCase() === order.email.trim().toLowerCase();
+  const isSameEmail = trimmedEmail.toLowerCase() === (order.email ?? "").trim().toLowerCase();
   const canSubmit = isValidEmail && !isSameEmail && reason.trim().length > 0 && !submitting;
 
   async function handleSubmit() {

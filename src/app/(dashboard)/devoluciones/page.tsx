@@ -161,8 +161,8 @@ export default function ReturnRequestsPage() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {order.shippingAddress.fullName}
-                    <div className="text-xs">{order.email}</div>
+                    {order.shippingAddress?.fullName ?? "—"}
+                    <div className="text-xs">{order.email ?? "Sin correo"}</div>
                   </TableCell>
                   <TableCell
                     className="max-w-64 truncate text-muted-foreground"

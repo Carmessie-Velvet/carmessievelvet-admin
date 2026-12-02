@@ -18,6 +18,11 @@ const EXCLUDED_STATUSES: OrderStatus[] = [
   "CANCELLED",
   "REFUNDED",
   "PARTIALLY_REFUNDED",
+  // Apartados sin anticipo aprobado: todavía no hay nada comprometido que
+  // producir. `RESERVED`/`READY`/`BALANCE_UNDER_REVIEW` sí entran — la
+  // pieza ya está apartada.
+  "AWAITING_DEPOSIT",
+  "DEPOSIT_UNDER_REVIEW",
 ];
 
 interface ProductionLine {
@@ -177,7 +182,7 @@ export async function exportProductionReport(
       for (const line of linesForItem(item)) {
         detailSheet.addRow({
           orderNumber: order.orderNumber,
-          customer: order.shippingAddress.fullName,
+          customer: order.shippingAddress?.fullName ?? "—",
           status: ORDER_STATUS_LABEL[order.status],
           product: line.product,
           sku: line.sku,

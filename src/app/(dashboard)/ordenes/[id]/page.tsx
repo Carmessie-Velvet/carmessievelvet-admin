@@ -29,6 +29,7 @@ import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TransferOrderCard } from "@/components/orders/TransferOrderCard";
 import { RefundDialog, type RefundPayload } from "@/components/orders/RefundDialog";
 import { ChangeVariantDialog } from "@/components/orders/ChangeVariantDialog";
 import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDialog";
@@ -478,6 +479,11 @@ export default function OrderDetailPage() {
 
   const automated = isAutomatedShipping(order.shippingMethod);
   const next = NEXT_MANUAL_STATUS[order.status];
+  // Un apartado abierto se opera desde TransferOrderCard (sus transiciones son
+  // las del flujo, no un estatus libre); al quedar PAID es un pedido normal.
+  const transferOpen =
+    order.paymentMode === "TRANSFER" &&
+    ["AWAITING_DEPOSIT", "DEPOSIT_UNDER_REVIEW", "RESERVED", "READY", "BALANCE_UNDER_REVIEW"].includes(order.status);
   const showManualAdvance = canOperate && Boolean(next) && !automated;
   const cancellable = canOperate && CANCELLABLE_STATUSES.includes(order.status);
   // Una orden ya enviada/entregada no se "cancela" — la API solo deja
@@ -502,6 +508,7 @@ export default function OrderDetailPage() {
   const resendEmailLabel = resendEmailLabelFor(order);
   const canResendEmail =
     Boolean(resendEmailLabel) &&
+    Boolean(order.email) &&
     (user?.roles.some((role) => RESEND_EMAIL_ROLES.includes(role)) ?? false);
 
   async function handleResendEmail() {
@@ -570,6 +577,10 @@ export default function OrderDetailPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_280px] lg:items-start">
       <div className="flex flex-col gap-6">
+      {order.paymentMode === "TRANSFER" && (
+        <TransferOrderCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
+      )}
+      {!transferOpen && (
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -700,6 +711,7 @@ export default function OrderDetailPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -708,7 +720,7 @@ export default function OrderDetailPage() {
             <div>
               <CardTitle>Cliente y envío</CardTitle>
               <CardDescription className="flex flex-wrap items-center gap-2">
-                <span className="break-all">{order.email}</span>
+                <span className="break-all">{order.email ?? "Sin correo"}</span>
                 {isGuest && (
                   <Badge variant="secondary" title="Compró sin crear una cuenta.">
                     Invitado
@@ -746,25 +758,33 @@ export default function OrderDetailPage() {
           )}
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          <p className="font-medium">{order.shippingAddress.fullName}</p>
-          <p className="text-muted-foreground">{order.shippingAddress.phone}</p>
-          <p className="text-muted-foreground sm:col-span-2">
-            {order.shippingAddress.street} {order.shippingAddress.extNumber}
-            {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""}
-            , {order.shippingAddress.suburb}
-          </p>
-          <p className="text-muted-foreground sm:col-span-2">
-            {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode}{" "}
-            {order.shippingAddress.postalCode}
-            {order.shippingAddress.country ? `, ${order.shippingAddress.country}` : ""}
-          </p>
-          {order.shippingAddress.reference && (
+          {order.shippingAddress ? (
+            <>
+              <p className="font-medium">{order.shippingAddress.fullName}</p>
+              <p className="text-muted-foreground">{order.shippingAddress.phone}</p>
+              <p className="text-muted-foreground sm:col-span-2">
+                {order.shippingAddress.street} {order.shippingAddress.extNumber}
+                {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""}
+                , {order.shippingAddress.suburb}
+              </p>
+              <p className="text-muted-foreground sm:col-span-2">
+                {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode}{" "}
+                {order.shippingAddress.postalCode}
+                {order.shippingAddress.country ? `, ${order.shippingAddress.country}` : ""}
+              </p>
+              {order.shippingAddress.reference && (
+                <p className="text-muted-foreground sm:col-span-2">
+                  Referencia: {order.shippingAddress.reference}
+                </p>
+              )}
+            </>
+          ) : (
             <p className="text-muted-foreground sm:col-span-2">
-              Referencia: {order.shippingAddress.reference}
+              Sin dirección todavía: se captura cuando la clienta liquida el saldo.
             </p>
           )}
           <p className="text-muted-foreground sm:col-span-2">
-            Envío: <span className="font-medium text-foreground">{order.shippingMethod}</span>
+            Envío: <span className="font-medium text-foreground">{order.shippingMethod ?? "Se define al liquidar"}</span>
             {order.shippingMethodDescription ? ` — ${order.shippingMethodDescription}` : ""}
           </p>
           {order.carrier && (

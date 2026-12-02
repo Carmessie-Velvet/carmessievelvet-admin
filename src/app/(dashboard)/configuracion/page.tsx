@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/card";
 import type { ApiAppSettings, ApiStoreStatus, ClosedDaySchedule } from "@/types/settings";
 import { cn } from "@/lib/utils";
+import { TransferSettingsCard } from "@/components/settings/TransferSettingsCard";
 
 /** "Todo el día" es la ventana completa — mismo valor que usa el backfill de la migración `AppSettingsClosedDaysHours` para un día que antes solo se cerraba entero. */
 const FULL_DAY: Pick<ClosedDaySchedule, "startTime" | "endTime"> = {
@@ -526,6 +527,7 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       )}
+      <TransferSettingsCard />
     </div>
   );
 }
