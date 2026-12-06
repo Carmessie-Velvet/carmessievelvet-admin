@@ -59,6 +59,8 @@ export interface OrderService {
   getAdminShipment(id: string): Promise<ApiAdminOrderShipment>;
   /** Órdenes con una solicitud de devolución en el estatus dado — típicamente `PENDING`, sin resolver. */
   getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]>;
+  /** Cuántas órdenes tienen una solicitud en ese estatus — una sola llamada ligera (`limit=1`), para el aviso del menú. */
+  countReturnRequests(status: ReturnRequestStatus): Promise<number>;
   /** Rechaza la solicitud de devolución pendiente de la orden sin reembolsar nada. */
   rejectReturnRequest(id: string, reason: string): Promise<ApiOrder>;
   /**
@@ -191,6 +193,13 @@ export class RestOrderService implements OrderService {
 
   async getAdminShipment(id: string): Promise<ApiAdminOrderShipment> {
     return apiFetch<ApiAdminOrderShipment>(`/v1/orders/${id}/shipment`);
+  }
+
+  async countReturnRequests(status: ReturnRequestStatus): Promise<number> {
+    const result = await apiFetch<PaginatedResult<ApiOrder>>(
+      `/v1/orders?returnRequestStatus=${status}&limit=1`
+    );
+    return result.total;
   }
 
   async getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]> {
