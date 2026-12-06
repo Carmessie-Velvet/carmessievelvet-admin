@@ -1,17 +1,10 @@
 "use client";
 
-import { PlusCircle, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 export interface VariantRow {
   size: string;
@@ -24,27 +17,23 @@ interface VariantTableProps {
   value: VariantRow[];
   onChange: (variants: VariantRow[]) => void;
   sizes: string[];
-  /** Igual que en el resto del formulario de producto — sobre pedido deshabilita el stock, no el color/talla. */
+  /** Sobre pedido no lleva inventario: se esconde el stock (su valor se conserva), el color y la talla siguen. */
   madeToOrder: boolean;
-  /** Debajo de este número de filas, el botón de eliminar se deshabilita (siempre debe quedar al menos una). Default 1. */
+  /** Debajo de este número de filas, el botón de quitar se deshabilita (siempre debe quedar al menos una). Default 1. */
   minRows?: number;
 }
 
 /**
- * Tabla de variantes talla×color con filas agregables/eliminables — a
- * diferencia de una grilla de tamaño fijo, una talla puede repetirse con un
- * color distinto (mismo producto, varios colores) o no aparecer en absoluto.
- * Compartida por `ComponentManager` (una tabla por prenda de un set) y
- * `VariantManager` (una sola tabla para un producto `SIMPLE`, que desde que
- * el color vive por variante también puede ofrecer más de uno).
+ * Una fila por combinación de talla y color. A diferencia de una grilla
+ * fija, una talla puede repetirse con otro color (el mismo producto en
+ * varios colores) o no aparecer. La usan `VariantManager` (producto suelto)
+ * y `ComponentManager` (una tabla por prenda de un set).
+ *
+ * Cada fila: talla, color, stock (solo si no es sobre pedido), «Disponible /
+ * Agotada» y quitar. En teléfono la fila cabe en una línea; el stock, cuando
+ * hay, baja a una segunda.
  */
-export function VariantTable({
-  value,
-  onChange,
-  sizes,
-  madeToOrder,
-  minRows = 1,
-}: VariantTableProps) {
+export function VariantTable({ value, onChange, sizes, madeToOrder, minRows = 1 }: VariantTableProps) {
   function addVariant() {
     onChange([...value, { size: sizes[0] ?? "", color: "", stock: 0, soldOut: false }]);
   }
@@ -57,18 +46,16 @@ export function VariantTable({
     onChange(value.map((v, i) => (i === index ? { ...v, ...patch } : v)));
   }
 
+  const columns = madeToOrder
+    ? "grid-cols-[4.25rem_minmax(0,1fr)_auto_auto]"
+    : "grid-cols-[4.25rem_minmax(0,1fr)_auto_auto] md:grid-cols-[4.25rem_minmax(0,1fr)_5rem_auto_auto]";
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       {value.map((variant, index) => (
-        <div
-          key={index}
-          className="grid grid-cols-2 gap-2 rounded-md bg-muted/40 p-2 sm:grid-cols-[5rem_1fr_5rem_auto_auto]"
-        >
-          <Select
-            value={variant.size}
-            onValueChange={(v) => updateVariant(index, { size: v ?? sizes[0] })}
-          >
-            <SelectTrigger className="w-full" aria-label="Talla">
+        <div key={index} className={cn("grid items-center gap-1.5 rounded-lg bg-muted/50 p-1.5", columns)}>
+          <Select value={variant.size} onValueChange={(v) => updateVariant(index, { size: v ?? sizes[0] })}>
+            <SelectTrigger className="h-9 w-full md:h-8" aria-label="Talla">
               <SelectValue>{(v: string) => v}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -79,47 +66,58 @@ export function VariantTable({
               ))}
             </SelectContent>
           </Select>
+
           <Input
             value={variant.color}
             onChange={(e) => updateVariant(index, { color: e.target.value })}
-            placeholder="Color (opcional)"
+            placeholder="Color"
+            aria-label="Color (opcional)"
+            className="h-9 md:h-8"
           />
-          <Input
-            type="number"
-            min={0}
-            inputMode="numeric"
-            disabled={madeToOrder}
-            value={variant.stock}
-            onChange={(e) =>
-              updateVariant(index, { stock: Math.max(0, Number(e.target.value) || 0) })
-            }
-            placeholder="Stock"
-            aria-label="Stock"
-          />
-          <Label className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-            <Checkbox
-              checked={variant.soldOut}
-              onCheckedChange={(checked) => updateVariant(index, { soldOut: checked })}
-              aria-label="Marcar como agotada"
+
+          {!madeToOrder && (
+            <Input
+              type="number"
+              min={0}
+              inputMode="numeric"
+              value={variant.stock}
+              onChange={(e) => updateVariant(index, { stock: Math.max(0, Number(e.target.value) || 0) })}
+              placeholder="Stock"
+              aria-label="Stock"
+              className="order-last col-span-4 h-9 md:order-none md:col-span-1 md:h-8"
             />
-            Agotado
-          </Label>
+          )}
+
+          <button
+            type="button"
+            aria-pressed={variant.soldOut}
+            onClick={() => updateVariant(index, { soldOut: !variant.soldOut })}
+            className={cn(
+              "h-9 w-[5.25rem] rounded-lg border text-[13px] font-semibold transition-colors md:h-8",
+              variant.soldOut
+                ? "border-transparent bg-chip-red text-chip-red-fg"
+                : "border-line bg-card text-muted-foreground hover:bg-muted"
+            )}
+          >
+            {variant.soldOut ? "Agotada" : "Disponible"}
+          </button>
+
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             disabled={value.length <= minRows}
             onClick={() => removeVariant(index)}
-            aria-label="Eliminar variante"
+            aria-label="Quitar esta fila"
           >
             <Trash2 className="size-3.5 text-muted-foreground" />
           </Button>
         </div>
       ))}
 
-      <Button type="button" variant="outline" size="sm" className="w-fit gap-1.5" onClick={addVariant}>
-        <PlusCircle className="size-3.5" />
-        Agregar talla/color
+      <Button type="button" variant="outline" className="h-9 w-fit gap-1.5 text-[13px] md:h-8" onClick={addVariant}>
+        <Plus className="size-3.5" />
+        Agregar talla o color
       </Button>
     </div>
   );
