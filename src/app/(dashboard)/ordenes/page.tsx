@@ -42,8 +42,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ApiOrder, OrderStatus } from "@/types/orders";
+import type { ApiOrder, OrderChannel, OrderPaymentMode, OrderStatus } from "@/types/orders";
 import { ORDER_STATUS_LABEL, statusBadgeVariant } from "@/types/orders";
+
+const PAYMENT_MODE_LABEL: Record<OrderPaymentMode, string> = {
+  STRIPE: "Tarjeta (Stripe)",
+  TRANSFER: "Transferencia",
+};
+
+const CHANNEL_LABEL: Record<OrderChannel, string> = {
+  WEB: "Web",
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+  ADMIN: "Admin",
+};
 
 const PAGE_SIZE = 10;
 
@@ -76,6 +88,8 @@ export default function OrdersPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">("ALL");
   const [shippingMethodFilter, setShippingMethodFilter] = useState<string>("ALL");
+  const [paymentModeFilter, setPaymentModeFilter] = useState<OrderPaymentMode | "ALL">("ALL");
+  const [channelFilter, setChannelFilter] = useState<OrderChannel | "ALL">("ALL");
   const [page, setPage] = useState(1);
   const [exportOpen, setExportOpen] = useState(false);
   // Default = solo órdenes ya aprobadas (como antes). El admin lo prende
@@ -127,7 +141,8 @@ export default function OrdersPage() {
   // que ya se ve en la lista, mismo criterio que el resto de esta pantalla.
   const shippingMethodOptions = useMemo(() => {
     if (!visibleOrders) return [];
-    return [...new Set(visibleOrders.map((o) => o.shippingMethod))].sort();
+    // Un apartado sin liquidar todavía no tiene método de envío.
+    return [...new Set(visibleOrders.map((o) => o.shippingMethod).filter(Boolean))].sort();
   }, [visibleOrders]);
 
   const filtered = useMemo(() => {
@@ -137,6 +152,11 @@ export default function OrdersPage() {
       if (shippingMethodFilter !== "ALL" && order.shippingMethod !== shippingMethodFilter) {
         return false;
       }
+      // Una orden de antes de los apartados no trae `paymentMode`/`channel`: es Stripe/Web.
+      if (paymentModeFilter !== "ALL" && (order.paymentMode ?? "STRIPE") !== paymentModeFilter) {
+        return false;
+      }
+      if (channelFilter !== "ALL" && (order.channel ?? "WEB") !== channelFilter) return false;
       if (!query.trim()) return true;
       const q = query.trim().toLowerCase();
       return (
@@ -146,7 +166,7 @@ export default function OrdersPage() {
         (order.customerName ?? "").toLowerCase().includes(q)
       );
     });
-  }, [visibleOrders, query, statusFilter, shippingMethodFilter]);
+  }, [visibleOrders, query, statusFilter, shippingMethodFilter, paymentModeFilter, channelFilter]);
 
   const stats = useMemo(() => {
     if (!visibleOrders) return null;
@@ -304,6 +324,49 @@ export default function OrdersPage() {
               ))}
             </SelectContent>
           </Select>
+          <Select
+            value={paymentModeFilter}
+            onValueChange={(v) => {
+              setPaymentModeFilter((v as OrderPaymentMode | "ALL") ?? "ALL");
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-44">
+              <SelectValue>
+                {(value: OrderPaymentMode | "ALL") =>
+                  value === "ALL" ? "Todos los pagos" : PAYMENT_MODE_LABEL[value]
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Todos los pagos</SelectItem>
+              <SelectItem value="STRIPE">{PAYMENT_MODE_LABEL.STRIPE}</SelectItem>
+              <SelectItem value="TRANSFER">{PAYMENT_MODE_LABEL.TRANSFER}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            value={channelFilter}
+            onValueChange={(v) => {
+              setChannelFilter((v as OrderChannel | "ALL") ?? "ALL");
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-40">
+              <SelectValue>
+                {(value: OrderChannel | "ALL") =>
+                  value === "ALL" ? "Todos los canales" : CHANNEL_LABEL[value]
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Todos los canales</SelectItem>
+              {(Object.keys(CHANNEL_LABEL) as OrderChannel[]).map((channel) => (
+                <SelectItem key={channel} value={channel}>
+                  {CHANNEL_LABEL[channel]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       )}
 
@@ -359,9 +422,14 @@ export default function OrdersPage() {
                       <Link href={`/ordenes/${order.id}`} className="hover:underline">
                         {order.orderNumber}
                       </Link>
+                      {order.paymentMode === "TRANSFER" && (
+                        <div className="text-xs font-normal text-muted-foreground">
+                          Transferencia · {CHANNEL_LABEL[order.channel ?? "ADMIN"]}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      {order.shippingAddress?.fullName ?? "—"}
+                      {order.shippingAddress?.fullName ?? order.customerName ?? "—"}
                       <div className="text-xs">{order.email ?? "Sin correo"}</div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">

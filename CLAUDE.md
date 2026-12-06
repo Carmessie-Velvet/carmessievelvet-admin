@@ -101,6 +101,16 @@ Al construir el soporte de sets arriba se conectó la creación/edición del **c
 
 `EXCLUDED_STATUSES` (`lib/export-production-report.ts`) solo excluía `CANCELLED`/`REFUNDED`/`PARTIALLY_REFUNDED` — una orden `PENDING` (nunca se pagó, un carrito abandonado en checkout) sí entraba al resumen y al detalle, mezclada con órdenes reales ya pagadas. El Excel es justo lo que se manda a producción para saber qué cortar/coser, así que una orden que nunca se pagó no debería aparecer ahí — se agregó `PENDING` a `EXCLUDED_STATUSES`. No hizo falta agregar nada más: `PAID`/`PROCESSING`/`SHIPPED`/`DELIVERED` son las únicas otras opciones y las cuatro implican que el pago ya ocurrió (el ciclo de vida de una orden solo llega a `PAID` vía el webhook de Stripe), así que "excluir `PENDING`" y "solo las pagadas" son la misma regla acá.
 
+## Pedidos por transferencia (apartado)
+
+Flujo de la API en `api-carmessie/docs/TRANSFER-ORDERS-HANDOFF.md`. Pantallas del admin (ninguna aplica a `SUPPORT`; `canOperateOrders` las oculta):
+
+- **`/ordenes/nueva`** — alta manual (partidas, contacto, canal, notas). El enlace de la clienta se muestra **una sola vez**, con botón de copiar.
+- **`/ordenes`** — filtros por pago (`paymentMode`) y canal (`channel`), calculados en el cliente sobre las órdenes ya cargadas; una orden sin esos campos cuenta como Stripe/Web. Las órdenes por transferencia muestran "Transferencia · canal" bajo el folio, y el cliente sale de `customerName` mientras no haya dirección. El estado "Anticipo por validar"/"Saldo por validar" es el indicador de comprobante pendiente.
+- **`/ordenes/[id]`** — `TransferOrderCard`: tabla de comprobantes (URL firmada pedida al momento, nunca cacheada), aprobar/rechazar con motivo, "Marcar listo", regenerar enlace, cancelar con reembolso manual. Un apartado abierto no usa los botones de `PATCH /status`.
+- **`/configuracion`** — `TransferSettingsCard`: reglas (anticipo, días de gracia, recargo, plazo de retención, ventana del anticipo) y datos bancarios.
+- Los plazos y el recargo salen de la API; no se escriben a mano en el panel.
+
 ### El rango del Excel de producción usa `paidAt`, no `createdAt` (pedidos por transferencia)
 
 `exportProductionReport` filtraba el rango por `order.createdAt`. Un pedido por transferencia (apartado) se crea un día pero se puede producir días después, cuando se aprueba el anticipo: el apartado creado el lunes y aprobado el jueves no salía en el reporte "Hoy"/"Esta semana" del jueves, y el del lunes tampoco lo traía (seguía en `AWAITING_DEPOSIT`, excluido). Ahora el rango se mide con `order.paidAt ?? order.createdAt`: en un pedido por transferencia `paidAt` es el día de la aprobación del anticipo; en uno de Stripe coincide con la creación; `createdAt` queda de respaldo para una orden vieja sin `paidAt`. La columna del detalle pasó de "Fecha" a **"Fecha de pago"** con ese mismo valor, para que lo que se ve en la fila sea lo que decidió que entrara al rango. Los estados siguen igual (`AWAITING_DEPOSIT`/`DEPOSIT_UNDER_REVIEW` excluidos; `RESERVED`/`READY`/`BALANCE_UNDER_REVIEW` incluidos).
