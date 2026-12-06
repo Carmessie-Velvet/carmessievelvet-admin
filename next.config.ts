@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
       { source: "/descuentos", destination: "/promociones?tab=descuentos", permanent: true },
       { source: "/banner", destination: "/inicio?tab=banner", permanent: true },
       { source: "/testimonios", destination: "/inicio?tab=resenas", permanent: true },
+      // Los métodos de envío ahora viven en Ajustes · Envíos y guías.
+      { source: "/metodos-envio", destination: "/envios-automatizados", permanent: true },
     ];
   },
 };

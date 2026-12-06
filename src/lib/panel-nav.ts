@@ -60,7 +60,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
         label: "Ajustes",
         short: "Ajustes",
         icon: Settings,
-        also: ["/metodos-envio", "/envios-automatizados", "/usuarios"],
+        also: ["/envios-automatizados", "/usuarios"],
       },
     ],
   },

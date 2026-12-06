@@ -32,6 +32,7 @@ import { ComponentManager } from "@/components/products/ComponentManager";
  */
 
 const FIELD = "h-10 md:h-9";
+const FIELD_SELECT = "data-[size=default]:h-10 md:data-[size=default]:h-9";
 const ITEM = "gap-1.5";
 
 const KIND_LABEL = { SIMPLE: "Prenda suelta", SET: "Set" } as const;
@@ -123,7 +124,7 @@ export function BasicsSection({
                 onValueChange={(value) => changeCategory(value ?? "", categories)}
               >
                 <FormControl>
-                  <SelectTrigger className={cn(FIELD, "w-full")}>
+                  <SelectTrigger className={cn(FIELD_SELECT, "w-full")}>
                     <SelectValue placeholder="Elige una categoría">
                       {(id: string) => {
                         const found = categories.find((c) => c.id === id);

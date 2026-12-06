@@ -42,7 +42,6 @@ const NAV_ROUTES: NavRoute[] = [
   { href: "/promociones", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
   // Pantalla "Más" del teléfono: cualquier rol del panel (cada uno ve solo sus accesos).
   { href: "/mas", roles: [...FULL_ACCESS_ROLES, "MARKETING", "SALES", "SUPPORT"] },
-  { href: "/metodos-envio", roles: FULL_ACCESS_ROLES },
   { href: "/envios-automatizados", roles: FULL_ACCESS_ROLES },
   { href: "/usuarios", roles: FULL_ACCESS_ROLES },
   { href: "/configuracion", roles: FULL_ACCESS_ROLES },

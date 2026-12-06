@@ -315,7 +315,7 @@ export function ShippingSection({ dashboard }: { dashboard: ApiStatsDashboard })
         <Panel
           title="Métodos de envío"
           subtitle="Por número de órdenes."
-          action={<PanelLink href="/metodos-envio">Ver métodos</PanelLink>}
+          action={<PanelLink href="/envios-automatizados">Ver métodos</PanelLink>}
         >
           {shipping.byMethod.length > 0 ? (
             <SegmentedBar
