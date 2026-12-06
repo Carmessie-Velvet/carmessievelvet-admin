@@ -723,7 +723,7 @@ function OrdersView() {
       <Card className="overflow-hidden py-0">
         {filtered.length === 0 ? (
           <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-            Ninguna orden coincide con la búsqueda o el filtro.
+            {orders && orders.length === 0 ? "Todavía no hay órdenes." : "Ninguna orden coincide con la búsqueda o el filtro."}
           </p>
         ) : (
           <>
