@@ -13,9 +13,9 @@ interface NavRoute {
  * `AppSidebar.tsx` la usa para filtrar el menú y `AuthGuard.tsx` para
  * redirigir si alguien navega a mano a una ruta que su rol no puede ver,
  * así el menú y el acceso real nunca quedan desincronizados. Pedido
- * explícito de la clienta: MARKETING solo ve Productos/Cupones/Descuentos,
+ * explícito de la clienta: MARKETING solo ve Productos/Promociones (cupones y descuentos),
  * SALES solo ve Órdenes/Devoluciones — el resto del panel (Inicio,
- * Categorías, Tags, Métodos de envío, Envíos automatizados, Usuarios,
+ * Categorías, Métodos de envío, Envíos automatizados, Usuarios,
  * Configuración, y el Dashboard con cifras financieras) se queda
  * ADMIN/SUPER_ADMIN únicamente. SUPPORT («Atención al cliente») solo ve
  * Órdenes — no Devoluciones: aprobar o rechazar una es una decisión de
@@ -33,16 +33,15 @@ interface NavRoute {
 const NAV_ROUTES: NavRoute[] = [
   { href: "/", roles: FULL_ACCESS_ROLES },
   { href: "/inicio", roles: FULL_ACCESS_ROLES },
-  { href: "/banner", roles: FULL_ACCESS_ROLES },
-  { href: "/testimonios", roles: FULL_ACCESS_ROLES },
   { href: "/productos", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
   { href: "/categorias", roles: FULL_ACCESS_ROLES },
   { href: "/ordenes", roles: [...FULL_ACCESS_ROLES, "SALES", "SUPPORT"] },
   { href: "/devoluciones", roles: [...FULL_ACCESS_ROLES, "SALES"] },
-  { href: "/cupones", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
-  { href: "/descuentos", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
-  { href: "/tags", roles: FULL_ACCESS_ROLES },
-  { href: "/metodos-envio", roles: FULL_ACCESS_ROLES },
+  // Producción (rediseño 2026-12): Ventas también la ve — decisión de la clienta.
+  { href: "/produccion", roles: [...FULL_ACCESS_ROLES, "SALES"] },
+  { href: "/promociones", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
+  // Pantalla "Más" del teléfono: cualquier rol del panel (cada uno ve solo sus accesos).
+  { href: "/mas", roles: [...FULL_ACCESS_ROLES, "MARKETING", "SALES", "SUPPORT"] },
   { href: "/envios-automatizados", roles: FULL_ACCESS_ROLES },
   { href: "/usuarios", roles: FULL_ACCESS_ROLES },
   { href: "/configuracion", roles: FULL_ACCESS_ROLES },

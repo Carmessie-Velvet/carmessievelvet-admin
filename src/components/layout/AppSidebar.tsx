@@ -2,123 +2,134 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import {
-  Image as ImageIcon,
-  Layers3,
-  LayoutDashboard,
-  MessageSquareQuote,
-  Package,
-  Percent,
-  Settings,
-  ShoppingBag,
-  Tag,
-  Ticket,
-  Truck,
-  Undo2,
-  Users,
-  Warehouse,
-} from "lucide-react";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
+import { usePathname, useRouter } from "next/navigation";
+import { usePanelCounts } from "@/context/panel-counts-context";
 import { useAuth } from "@/context/auth-context";
 import { isNavItemVisible } from "@/lib/nav-access";
+import { isNavItemActive, PANEL_NAV } from "@/lib/panel-nav";
+import { roleLabelFor } from "@/lib/role-label";
 import { cn } from "@/lib/utils";
 
-const navItems = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/inicio", label: "Inicio", icon: ImageIcon },
-  { href: "/banner", label: "Banner", icon: ImageIcon },
-  { href: "/testimonios", label: "Testimonios", icon: MessageSquareQuote },
-  { href: "/productos", label: "Productos", icon: ShoppingBag },
-  { href: "/categorias", label: "Categorías", icon: Layers3 },
-  { href: "/ordenes", label: "Órdenes", icon: Package },
-  { href: "/devoluciones", label: "Devoluciones", icon: Undo2 },
-  { href: "/cupones", label: "Cupones", icon: Ticket },
-  { href: "/descuentos", label: "Descuentos", icon: Percent },
-  { href: "/tags", label: "Tags", icon: Tag },
-  { href: "/metodos-envio", label: "Métodos de envío", icon: Truck },
-  { href: "/envios-automatizados", label: "Envíos automatizados", icon: Warehouse },
-  { href: "/usuarios", label: "Usuarios", icon: Users },
-  { href: "/configuracion", label: "Configuración", icon: Settings },
-];
-
+/**
+ * Menú lateral de escritorio (en teléfono lo reemplaza `MobileTabBar`).
+ * Tres grupos — Operación, Tienda y Negocio —, aviso rojo con las
+ * devoluciones por responder y, abajo, si la tienda está abierta y la cuenta.
+ * Qué ítems aparecen lo decide `lib/nav-access.ts` según los roles.
+ */
 export function AppSidebar() {
   const pathname = usePathname();
-  const { user } = useAuth();
-  // MARKETING/SALES ven un subconjunto del menú (ver `lib/nav-access.ts`) —
-  // sin `user` todavía (carga inicial) no se muestra nada, se resuelve solo
-  // en el siguiente render una vez `useAuth()` hidrata la sesión.
-  const visibleItems = navItems.filter((item) => isNavItemVisible(item.href, user?.roles ?? []));
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const { pendingReturns, storeStatus } = usePanelCounts();
+  const roles = user?.roles ?? [];
+
+  const groups = PANEL_NAV.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => isNavItemVisible(item.href, roles)),
+  })).filter((group) => group.items.length > 0);
+
+  function handleLogout() {
+    logout();
+    router.replace("/login");
+  }
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <div className="flex items-center gap-2 px-2 py-1.5">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
+    <aside
+      aria-label="Menú principal"
+      className="sticky top-0 hidden h-svh w-63 shrink-0 flex-col gap-5 overflow-y-auto bg-sidebar px-3.5 py-5 text-sidebar-foreground md:flex"
+    >
+      <div className="px-2.5 pt-1 pb-1.5">
+        <Image
+          src="/brand/carmessie-mark-white.png"
+          alt="Carmessie Velvet"
+          width={1600}
+          height={276}
+          priority
+          className="h-auto w-37.5"
+        />
+      </div>
+
+      <nav className="flex flex-col gap-5">
+        {groups.map((group) => (
+          <div key={group.label} className="flex flex-col gap-0.5">
+            <div className="px-3 pb-1.5 text-[11px] tracking-[0.14em] text-[#c3a3b1] uppercase">
+              {group.label}
+            </div>
+            {group.items.map((item) => {
+              const active = isNavItemActive(item, pathname);
+              const badge = item.key === "devoluciones" ? pendingReturns : 0;
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-10.5 items-center gap-2.5 rounded-[10px] px-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+                    active
+                      ? "bg-white font-bold text-primary"
+                      : "font-medium text-sidebar-foreground hover:bg-sidebar-accent"
+                  )}
+                >
+                  <item.icon className="size-4.5 shrink-0" aria-hidden="true" />
+                  <span className="flex-1">{item.label}</span>
+                  {badge > 0 && (
+                    <span
+                      aria-label={`${badge} por responder`}
+                      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c4332a] px-1 text-xs font-bold text-white"
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="mt-auto flex flex-col gap-2.5">
+        {storeStatus && (
+          <div className="rounded-xl bg-sidebar-accent p-3">
+            <div className="flex items-center gap-2 text-[13px] font-bold text-white">
+              <span
+                aria-hidden="true"
+                className={cn("size-2 rounded-full", storeStatus.open ? "bg-[#5fd08a]" : "bg-[#f2b84b]")}
+              />
+              {storeStatus.open ? "Tienda abierta" : "Tienda cerrada por ahora"}
+            </div>
+            <div className="mt-1 text-xs text-[#d9c3cc]">
+              {storeStatus.open
+                ? "Las clientas pueden comprar"
+                : storeStatus.opensIn
+                  ? `Abre en ${storeStatus.opensIn.human}`
+                  : "Sin fecha de apertura"}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2.5 px-2 py-1.5">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-8.5 shrink-0 items-center justify-center rounded-full bg-sand text-[13px] font-extrabold text-sidebar"
+          >
             CV
           </span>
-          <Image
-            src="/brand/carmessie-mark-ink.png"
-            alt="Carmessie Velvet"
-            width={186}
-            height={32}
-            className="h-5 w-auto group-data-[collapsible=icon]:hidden"
-          />
+          <div className="min-w-0 leading-snug">
+            <div className="truncate text-[13px] font-semibold text-white">Carmessie</div>
+            <div className="truncate text-xs text-[#c3a3b1]" title={user?.email}>
+              {roleLabelFor(roles)}
+            </div>
+          </div>
         </div>
-      </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>General</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {visibleItems.map((item) => {
-                const isActive =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(item.href);
-                return (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      isActive={isActive}
-                      tooltip={item.label}
-                      render={<Link href={item.href} />}
-                      className={cn(
-                        // Pastilla sólida en el color de marca para el ítem
-                        // activo — igual que la referencia (naranja ahí,
-                        // primary acá). Se pinta a mano con !important en
-                        // vez de reusar --sidebar-accent (ese token queda
-                        // libre para el hover suave de los ítems inactivos).
-                        isActive && "!bg-primary !text-primary-foreground shadow-sm"
-                      )}
-                    >
-                      <item.icon />
-                      <span>{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-
-      <SidebarFooter>
-        <div className="border-t border-sidebar-border px-2 py-2.5 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-          Panel interno · v0.1
-        </div>
-      </SidebarFooter>
-    </Sidebar>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="flex min-h-11 items-center rounded-[10px] border border-sidebar-border px-3 text-[13px] font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-white/70"
+        >
+          Cerrar sesión
+        </button>
+      </div>
+    </aside>
   );
 }

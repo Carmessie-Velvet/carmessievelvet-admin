@@ -1,112 +1,38 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ImagePlus, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { useObjectUrls } from "@/hooks/use-object-urls";
+import { PhotoGrid } from "@/components/products/PhotoGrid";
 
 interface ImageUploaderProps {
   value: File[];
   onChange: (files: File[]) => void;
 }
 
-// `aspect-[2/3]` — mismo recorte que la ficha de producto real
-// (`IMAGE_RATIO` en `carmessievelvet-web`'s `ProductGallery.tsx`), no un
-// cuadrado genérico. Pedido explícito: el admin quiere ver, mientras elige
-// las fotos, cómo se van a ver realmente en la tienda, no una aproximación.
+/**
+ * Las fotos de un producto que todavía no existe: se guardan como archivos
+ * pendientes y se suben juntas cuando se crea (`POST /products/:sku/images`).
+ * La primera es la portada y se pueden reordenar antes de crear.
+ */
 export function ImageUploader({ value, onChange }: ImageUploaderProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  const urls = useObjectUrls(value);
 
-  const previews = useMemo(
-    () => value.map((file) => ({ file, url: URL.createObjectURL(file) })),
-    [value]
-  );
-
-  useEffect(() => {
-    return () => {
-      for (const preview of previews) URL.revokeObjectURL(preview.url);
-    };
-  }, [previews]);
-
-  function addFiles(fileList: FileList | null) {
-    if (!fileList) return;
-    const incoming = Array.from(fileList).filter((f) =>
-      f.type.startsWith("image/")
-    );
-    if (incoming.length === 0) return;
-    onChange([...value, ...incoming]);
-  }
-
-  function removeAt(index: number) {
-    onChange(value.filter((_, i) => i !== index));
+  function move(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= value.length) return;
+    const next = [...value];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
   }
 
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-      {previews.map((preview, index) => (
-        <div
-          key={`${preview.file.name}-${preview.file.lastModified}-${index}`}
-          className="group relative aspect-[2/3] overflow-hidden rounded-lg border border-border bg-muted"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={preview.url}
-            alt={`Imagen ${index + 1} del producto`}
-            className="h-full w-full object-cover"
-          />
-          {index === 0 && (
-            <span className="absolute left-1.5 top-1.5 rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground">
-              Portada
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => removeAt(index)}
-            aria-label="Quitar imagen"
-            className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition-opacity hover:bg-background"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setIsDragging(false);
-          addFiles(e.dataTransfer.files);
-        }}
-        className={cn(
-          "flex aspect-[2/3] flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-muted-foreground transition-colors hover:border-ring hover:text-foreground",
-          isDragging ? "border-ring bg-muted text-foreground" : "border-border"
-        )}
-      >
-        <ImagePlus className="size-5" />
-        <span className="text-center text-[11px] leading-tight">
-          Agregar
-          <br />
-          imágenes
-        </span>
-      </button>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
-    </div>
+    <PhotoGrid
+      photos={value.map((file, index) => ({
+        key: `${file.name}-${file.lastModified}-${index}`,
+        src: urls[index] ?? "",
+      }))}
+      onAddFiles={(files) => onChange([...value, ...files])}
+      onRemove={(index) => onChange(value.filter((_, i) => i !== index))}
+      onMove={move}
+    />
   );
 }
