@@ -244,7 +244,7 @@ export default function TodayPage() {
                 hot={Boolean(counts && counts.late > 0)}
               />
               <PendingCard
-                href="/ordenes?vista=paid&envio=ex"
+                href="/ordenes?vista=paid&envio=ex&orden=entrega"
                 title="Express por generar guía"
                 count={counts?.expressNoGuide ?? null}
                 note="Pagados. Al generar la guía pasan a “En proceso”."
@@ -252,7 +252,7 @@ export default function TodayPage() {
                 cta="Ver Express"
               />
               <PendingCard
-                href="/ordenes?vista=active&envio=std"
+                href="/ordenes?vista=active&envio=std&orden=entrega"
                 title="Estándar por enviar"
                 count={counts ? counts.standardToStart + counts.standardToSend : null}
                 note={`${counts?.standardToStart ?? 0} por empezar y ${counts?.standardToSend ?? 0} por mandar. Las ya enviadas no cuentan.`}

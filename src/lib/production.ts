@@ -37,6 +37,65 @@ export function matchesProductionTab(order: ApiOrder, tab: ProductionTab, now: D
   }
 }
 
+/**
+ * Rango de fechas **en que se hicieron los pedidos** (`createdAt`), para ver qué
+ * hay que coser de los pedidos de esos días. Cada extremo es un `YYYY-MM-DD`
+ * local, o `""` si ese lado queda abierto. Los dos días cuentan (inclusivos).
+ */
+export interface OrderedRange {
+  from: string;
+  to: string;
+}
+
+export const NO_ORDERED_RANGE: OrderedRange = { from: "", to: "" };
+
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Un `YYYY-MM-DD` válido o `""` — para leer el rango de un enlace sin fiarse de lo que traiga. */
+export function cleanDay(value: string | null | undefined): string {
+  return value && DAY_PATTERN.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
+}
+
+export function hasOrderedRange(range: OrderedRange): boolean {
+  return range.from !== "" || range.to !== "";
+}
+
+function dayKey(d: Date): string {
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** ¿El pedido se hizo dentro del rango? Sin rango, todos entran. */
+export function matchesOrderedRange(order: Pick<ApiOrder, "createdAt">, range: OrderedRange): boolean {
+  if (!hasOrderedRange(range)) return true;
+  const day = dayKey(new Date(order.createdAt));
+  if (range.from && day < range.from) return false;
+  if (range.to && day > range.to) return false;
+  return true;
+}
+
+function shortDay(value: string, now: Date): string {
+  const [y, m, d] = value.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("es-MX", {
+    day: "numeric",
+    month: "short",
+    ...(y !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+/** «del 5 dic al 20 dic», «desde el 5 dic», «hasta el 20 dic»; `null` sin rango. */
+export function describeOrderedRange(range: OrderedRange, now: Date = new Date()): string | null {
+  if (range.from && range.to) {
+    return range.from === range.to
+      ? `el ${shortDay(range.from, now)}`
+      : `del ${shortDay(range.from, now)} al ${shortDay(range.to, now)}`;
+  }
+  if (range.from) return `desde el ${shortDay(range.from, now)}`;
+  if (range.to) return `hasta el ${shortDay(range.to, now)}`;
+  return null;
+}
+
 /** Una prenda a coser: una línea simple, o cada prenda de un set por separado. */
 export interface ProductionLine {
   rowKey: string;
