@@ -1,32 +1,47 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { toast } from "sonner";
 import {
-  Ban,
   ChevronLeft,
   ChevronRight,
   Download,
   Loader2,
-  Package,
-  PackageSearch,
+  Printer,
   Search,
-  Wallet,
+  SlidersHorizontal,
 } from "lucide-react";
 import { orderService } from "@/services/order-service";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
 import { formatCurrency } from "@/lib/format-currency";
-import { Badge } from "@/components/ui/badge";
+import { exportProductionReport } from "@/lib/export-production-report";
+import { dueInfo, matchesDueFilter, type DueFilter } from "@/lib/lead-time";
+import {
+  compareByDue,
+  guideSummary,
+  isExpress,
+  itemVariantLabel,
+  nextActionFor,
+  orderPrimaryName,
+  orderSizes,
+  shippingKindLabel,
+  wasPaid,
+} from "@/lib/order-view";
+import { saveOrdersNav } from "@/lib/orders-nav";
+import type { ApiOrder } from "@/types/orders";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { OrderStatusChip } from "@/components/orders/OrderStatusChip";
+import { ExportProductionDialog } from "@/components/orders/ExportProductionDialog";
+import { StatusChip } from "@/components/ui/status-chip";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import { StatCard } from "@/components/dashboard/StatCard";
-import { ExportProductionDialog } from "@/components/orders/ExportProductionDialog";
 import {
   Select,
   SelectContent,
@@ -42,49 +57,108 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ApiOrder, OrderStatus } from "@/types/orders";
-import { ORDER_STATUS_LABEL, statusBadgeVariant } from "@/types/orders";
+import { cn } from "@/lib/utils";
 
-const PAGE_SIZE = 10;
+type ViewKey =
+  | "active"
+  | "paid"
+  | "processing"
+  | "shipped"
+  | "delivered"
+  | "returns"
+  | "unpaid"
+  | "off"
+  | "all";
 
-// Sin "PENDING" por default — son órdenes que nunca se pagaron (carrito
-// abandonado en checkout). Se agrega a este mismo arreglo cuando el admin
-// prende "Incluir pendientes" (ver `statusOptions`/`visibleOrders`), así
-// también queda seleccionable en el filtro de estado, no solo visible.
-const STATUS_OPTIONS: OrderStatus[] = [
-  "PAID",
-  "PROCESSING",
-  "SHIPPED",
-  "DELIVERED",
-  "CANCELLED",
-  "REFUNDED",
-  "PARTIALLY_REFUNDED",
+interface ViewDef {
+  key: ViewKey;
+  label: string;
+  test: (order: ApiOrder, ctx: { pendingReturnIds: Set<string> }) => boolean;
+}
+
+const VIEWS: ViewDef[] = [
+  { key: "active", label: "Activas", test: (o) => o.status === "PAID" || o.status === "PROCESSING" },
+  { key: "paid", label: "Pagadas", test: (o) => o.status === "PAID" },
+  { key: "processing", label: "En proceso", test: (o) => o.status === "PROCESSING" },
+  { key: "shipped", label: "Enviadas", test: (o) => o.status === "SHIPPED" },
+  { key: "delivered", label: "Entregadas", test: (o) => o.status === "DELIVERED" },
+  { key: "returns", label: "Con devolución", test: (o, ctx) => ctx.pendingReturnIds.has(o.id) },
+  { key: "unpaid", label: "Sin pagar", test: (o) => o.status === "PENDING" },
+  {
+    key: "off",
+    label: "Canceladas y reembolsadas",
+    test: (o) => o.status === "CANCELLED" || o.status === "REFUNDED" || o.status === "PARTIALLY_REFUNDED",
+  },
+  { key: "all", label: "Todas", test: () => true },
 ];
+
+const SHIP_OPTIONS: { key: "all" | "ex" | "std"; label: string; sub: string }[] = [
+  { key: "all", label: "Todos los envíos", sub: "Express y Estándar" },
+  { key: "ex", label: "Express · Estafeta", sub: "La guía se genera aquí" },
+  { key: "std", label: "Estándar · Correos", sub: "Tú la marcas hasta Enviada" },
+];
+
+const DUE_OPTIONS: { key: DueFilter; label: string }[] = [
+  { key: "any", label: "Entrega: cualquiera" },
+  { key: "late", label: "Atrasadas" },
+  { key: "thisWeek", label: "Vencen esta semana" },
+  { key: "nextWeek", label: "Vencen la próxima" },
+];
+
+const PAGE_SIZES = [10, 25, 50];
+
+const DUE_TEXT_CLASS = { late: "text-chip-red-fg", soon: "text-chip-amber-fg", ok: "text-chip-neutral-fg" };
+
+/** Fecha en que se pagó la orden (o se hizo, si falta), como `YYYY-MM-DD` local — para el filtro por rango. */
+function paidDay(order: ApiOrder): string {
+  const d = new Date(order.paidAt ?? order.createdAt);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
 
 export default function OrdersPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { confirm } = useConfirmDialog();
   const canOperate = canOperateOrders(user?.roles ?? []);
+
   const [orders, setOrders] = useState<ApiOrder[] | null>(null);
+  const [pendingReturnIds, setPendingReturnIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+
+  const [view, setView] = useState<ViewKey>("active");
+  const [shipFilter, setShipFilter] = useState<"all" | "ex" | "std">("all");
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">("ALL");
-  const [shippingMethodFilter, setShippingMethodFilter] = useState<string>("ALL");
+  const [dueFilter, setDueFilter] = useState<DueFilter>("any");
+  const [productFilter, setProductFilter] = useState("ALL");
+  const [sizeFilter, setSizeFilter] = useState("ALL");
+  const [showMore, setShowMore] = useState(false);
+  const [paidFrom, setPaidFrom] = useState("");
+  const [paidTo, setPaidTo] = useState("");
+  const [stateFilter, setStateFilter] = useState("ALL");
+  const [couponFilter, setCouponFilter] = useState<"any" | "with" | "without">("any");
+  const [customerFilter, setCustomerFilter] = useState<"any" | "first" | "returning">("any");
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
   const [exportOpen, setExportOpen] = useState(false);
-  // Default = solo órdenes ya aprobadas (como antes). El admin lo prende
-  // para auditar que ninguna orden se haya "perdido" — el Excel de
-  // producción no se ve afectado por esto, sigue leyendo `orders` sin
-  // filtrar y excluyendo PENDING por su cuenta (`export-production-report.ts`).
-  const [includePending, setIncludePending] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-
-    orderService
-      .getOrders()
-      .then((data) => {
-        if (!cancelled) setOrders(data);
+    // Las devoluciones pendientes no vienen dentro de la lista (la API solo
+    // las pobla al abrir una orden): se piden aparte, solo a quien las ve.
+    const canSeeReturns = canOperate;
+    Promise.all([
+      orderService.getOrders(),
+      canSeeReturns ? orderService.getReturnRequests("PENDING").catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([all, returns]) => {
+        if (cancelled) return;
+        setOrders(all);
+        setPendingReturnIds(new Set(returns.map((o) => o.id)));
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -92,326 +166,753 @@ export default function OrdersPage() {
           router.replace("/login");
           return;
         }
-        setError("No se pudieron cargar las órdenes.");
+        setError(err instanceof ApiError ? err.message : "No se pudieron cargar las órdenes.");
       });
-
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, canOperate]);
 
-  // "PENDING" = nunca se pagó (carrito abandonado en checkout) — se excluye
-  // de esta pantalla por completo (filtro, tabla, stats) salvo que el admin
-  // prenda "Incluir pendientes", para poder auditar que ninguna orden real
-  // se haya perdido sin que las pendientes ensucien la vista por default.
-  const visibleOrders = useMemo(
+  const [now] = useState(() => new Date());
+
+  // Cuántas veces ha comprado cada correo (para «primera compra» / «ya había comprado»).
+  const paidCountByEmail = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const o of orders ?? []) {
+      if (!wasPaid(o)) continue;
+      const key = o.email.toLowerCase();
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [orders]);
+
+  const productOptions = useMemo(
+    () => [...new Set((orders ?? []).flatMap((o) => o.items.map((i) => i.productName)))].sort(),
+    [orders]
+  );
+  const sizeOptions = useMemo(() => {
+    const order = ["XS", "S", "M", "L", "XL"];
+    return [...new Set((orders ?? []).flatMap((o) => orderSizes(o)))].sort(
+      (a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b)
+    );
+  }, [orders]);
+  const stateOptions = useMemo(
     () =>
-      includePending ? orders : orders?.filter((o) => o.status !== "PENDING") ?? null,
-    [orders, includePending]
+      [
+        ...new Set(
+          (orders ?? []).map((o) => o.shippingAddress.state ?? o.shippingAddress.stateCode)
+        ),
+      ].sort((a, b) => a.localeCompare(b, "es")),
+    [orders]
   );
 
-  const statusOptions = useMemo(
-    () => (includePending ? (["PENDING", ...STATUS_OPTIONS] as OrderStatus[]) : STATUS_OPTIONS),
-    [includePending]
-  );
+  const ctx = useMemo(() => ({ pendingReturnIds }), [pendingReturnIds]);
 
-  // Códigos de método de envío que existen de verdad en las órdenes ya
-  // cargadas (no un catálogo hardcodeado) — el catálogo real vive en
-  // /metodos-envio y puede crecer, así que el filtro se arma solo con lo
-  // que ya se ve en la lista, mismo criterio que el resto de esta pantalla.
-  const shippingMethodOptions = useMemo(() => {
-    if (!visibleOrders) return [];
-    return [...new Set(visibleOrders.map((o) => o.shippingMethod))].sort();
-  }, [visibleOrders]);
+  const viewCounts = useMemo(() => {
+    const counts = {} as Record<ViewKey, number>;
+    for (const v of VIEWS) counts[v.key] = (orders ?? []).filter((o) => v.test(o, ctx)).length;
+    return counts;
+  }, [orders, ctx]);
 
   const filtered = useMemo(() => {
-    if (!visibleOrders) return null;
-    return visibleOrders.filter((order) => {
-      if (statusFilter !== "ALL" && order.status !== statusFilter) return false;
-      if (shippingMethodFilter !== "ALL" && order.shippingMethod !== shippingMethodFilter) {
-        return false;
-      }
-      if (!query.trim()) return true;
-      const q = query.trim().toLowerCase();
-      return (
-        order.orderNumber.toLowerCase().includes(q) ||
-        order.email.toLowerCase().includes(q) ||
-        order.shippingAddress.fullName.toLowerCase().includes(q)
-      );
-    });
-  }, [visibleOrders, query, statusFilter, shippingMethodFilter]);
+    const viewDef = VIEWS.find((v) => v.key === view) ?? VIEWS[0];
+    const q = query.trim().toLowerCase();
+    return (orders ?? [])
+      .filter((o) => {
+        if (!viewDef.test(o, ctx)) return false;
+        if (shipFilter === "ex" && !isExpress(o)) return false;
+        if (shipFilter === "std" && isExpress(o)) return false;
+        if (q) {
+          const hay = [
+            o.orderNumber,
+            o.temporaryOrderNumber ?? "",
+            o.email,
+            o.shippingAddress.fullName,
+            o.trackingNumber ?? "",
+            o.shipment?.trackingId ?? "",
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (!matchesDueFilter(o, dueFilter, now)) return false;
+        if (productFilter !== "ALL" && !o.items.some((i) => i.productName === productFilter)) return false;
+        if (sizeFilter !== "ALL" && !orderSizes(o).includes(sizeFilter)) return false;
+        if (paidFrom && paidDay(o) < paidFrom) return false;
+        if (paidTo && paidDay(o) > paidTo) return false;
+        if (
+          stateFilter !== "ALL" &&
+          (o.shippingAddress.state ?? o.shippingAddress.stateCode) !== stateFilter
+        ) {
+          return false;
+        }
+        if (couponFilter === "with" && !o.couponCode) return false;
+        if (couponFilter === "without" && o.couponCode) return false;
+        if (customerFilter !== "any") {
+          const bought = paidCountByEmail.get(o.email.toLowerCase()) ?? 0;
+          // «Primera compra»: ninguna otra orden pagada de ese correo. «Ya había comprado»: tiene otra.
+          const others = wasPaid(o) ? bought - 1 : bought;
+          if (customerFilter === "first" && others > 0) return false;
+          if (customerFilter === "returning" && others === 0) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => compareByDue(a, b, now));
+  }, [
+    orders,
+    ctx,
+    view,
+    shipFilter,
+    query,
+    dueFilter,
+    productFilter,
+    sizeFilter,
+    paidFrom,
+    paidTo,
+    stateFilter,
+    couponFilter,
+    customerFilter,
+    paidCountByEmail,
+    now,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const stats = useMemo(() => {
-    if (!visibleOrders) return null;
+    const all = orders ?? [];
     return {
-      total: visibleOrders.length,
-      paid: visibleOrders.filter((o) => o.status === "PAID").length,
-      cancelled: visibleOrders.filter((o) =>
-        ["CANCELLED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(o.status)
-      ).length,
-      refundedAmount: visibleOrders.reduce((sum, o) => sum + o.refundedAmount, 0),
+      total: all.length,
+      paid: all.filter((o) => o.status === "PAID" || o.status === "PROCESSING" || o.status === "SHIPPED" || o.status === "DELIVERED").length,
+      off: all.filter((o) => ["CANCELLED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(o.status)).length,
+      refunded: all.reduce((sum, o) => sum + (o.refundedAmount ?? 0), 0),
     };
-  }, [visibleOrders]);
+  }, [orders]);
 
-  const pageCount = filtered ? Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)) : 1;
-  // El filtro/búsqueda puede dejar `page` apuntando a una página que ya no
-  // existe (ej. se filtraba en la página 3 y el resultado nuevo solo tiene
-  // 1) — se ajusta acá mismo en vez de un efecto aparte.
-  const currentPage = Math.min(page, pageCount);
-  const paginated = filtered?.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const activeFilters =
+    (dueFilter !== "any" ? 1 : 0) +
+    (productFilter !== "ALL" ? 1 : 0) +
+    (sizeFilter !== "ALL" ? 1 : 0) +
+    (paidFrom ? 1 : 0) +
+    (paidTo ? 1 : 0) +
+    (stateFilter !== "ALL" ? 1 : 0) +
+    (couponFilter !== "any" ? 1 : 0) +
+    (customerFilter !== "any" ? 1 : 0);
 
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Órdenes</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {visibleOrders
-              ? `${visibleOrders.length} orden${visibleOrders.length === 1 ? "" : "es"} en total.`
-              : error
-                ? "No se pudieron cargar las órdenes."
-                : "Cargando órdenes desde la API..."}
-          </p>
-        </div>
-        {/* Atención al cliente no exporta el reporte de producción: no es parte de lo suyo. */}
-        {canOperate && visibleOrders && visibleOrders.length > 0 && (
-          <Button type="button" variant="outline" className="gap-1.5" onClick={() => setExportOpen(true)}>
-            <Download className="size-4" />
-            Exportar producción
-          </Button>
-        )}
-      </div>
+  function resetPaging() {
+    setPage(1);
+    setSelected(new Set());
+  }
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <StatCard icon={Package} label="Total" value={stats?.total ?? null} tintIndex={0} />
-        <StatCard icon={Package} label="Pagadas" value={stats?.paid ?? null} tintIndex={2} />
-        <StatCard
-          icon={Ban}
-          label="Canceladas/reembolsadas"
-          value={stats?.cancelled ?? null}
-          tone={stats && stats.cancelled > 0 ? "warning" : "default"}
-        />
-        <StatCard
-          icon={Wallet}
-          label="Reembolsado"
-          value={stats?.refundedAmount ?? null}
-          money
-          tone={stats && stats.refundedAmount > 0 ? "warning" : "default"}
-        />
-      </div>
+  function clearFilters() {
+    setDueFilter("any");
+    setProductFilter("ALL");
+    setSizeFilter("ALL");
+    setPaidFrom("");
+    setPaidTo("");
+    setStateFilter("ALL");
+    setCouponFilter("any");
+    setCustomerFilter("any");
+    resetPaging();
+  }
 
-      {error && (
+  function openOrder(order: ApiOrder) {
+    const viewLabel = VIEWS.find((v) => v.key === view)?.label ?? "Órdenes";
+    // Las flechas del detalle recorren exactamente esta lista, con su filtro.
+    saveOrdersNav({
+      items: filtered.map((o) => ({ id: o.id, folio: o.orderNumber })),
+      label: viewLabel,
+    });
+    router.push(`/ordenes/${order.id}`);
+  }
+
+  const selectedOrders = filtered.filter((o) => selected.has(o.id));
+  const bulkProcessing = selectedOrders.filter((o) => !isExpress(o) && o.status === "PAID");
+  const allOnPageSelected = pageRows.length > 0 && pageRows.every((o) => selected.has(o.id));
+
+  function toggleOne(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function togglePage() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) pageRows.forEach((o) => next.delete(o.id));
+      else pageRows.forEach((o) => next.add(o.id));
+      return next;
+    });
+  }
+
+  async function handleBulkProcessing() {
+    if (bulkProcessing.length === 0) return;
+    const n = bulkProcessing.length;
+    const ok = await confirm({
+      title: `¿Marcar ${n} ${n === 1 ? "orden" : "órdenes"} como En proceso?`,
+      description:
+        `Son órdenes Estándar ya pagadas. A cada clienta se le manda el correo de «En empaquetado» y queda en el historial de cada orden. ` +
+        `Las Express no se tocan: su estado avanza al generar la guía.`,
+      confirmLabel: `Marcar ${n}`,
+      cancelLabel: "Volver",
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    let done = 0;
+    const failed: string[] = [];
+    const updatedById = new Map<string, ApiOrder>();
+    for (const order of bulkProcessing) {
+      try {
+        const updated = await orderService.updateOrderStatus(order.id, "PROCESSING");
+        updatedById.set(order.id, updated);
+        done += 1;
+      } catch {
+        failed.push(order.orderNumber);
+      }
+    }
+    setOrders((prev) => (prev ?? []).map((o) => updatedById.get(o.id) ?? o));
+    setSelected(new Set());
+    setBulkBusy(false);
+    if (done > 0) toast.success(`${done} ${done === 1 ? "orden marcada" : "órdenes marcadas"} En proceso.`);
+    if (failed.length > 0) toast.error(`No se pudieron marcar: ${failed.join(", ")}.`);
+  }
+
+  async function handleExportSelection() {
+    if (selectedOrders.length === 0) return;
+    try {
+      const count = await exportProductionReport(selectedOrders, {
+        from: new Date(0),
+        to: new Date(8.64e15),
+        label: "Selección",
+      });
+      if (count === 0) {
+        toast.warning("Ninguna de las órdenes elegidas entra en el reporte (sin pagar, canceladas o reembolsadas).");
+      } else {
+        toast.success(`Excel generado: ${count} ${count === 1 ? "orden" : "órdenes"} (selección).`);
+      }
+    } catch {
+      toast.error("No se pudo generar el Excel.");
+    }
+  }
+
+  const printHref = `/ordenes/imprimir?ids=${selectedOrders.map((o) => o.id).join(",")}`;
+
+  if (error) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Órdenes" />
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {!visibleOrders && !error && (
+  if (!orders) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Órdenes" subtitle="Cargando órdenes…" />
         <div className="flex items-center justify-center py-16 text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {/* Ojo con `orders` (sin filtrar) acá, no `visibleOrders` — si no
-          quedan órdenes visibles bajo el scope actual (ej. todo lo que hay
-          son pendientes y el toggle está apagado) el checkbox para
-          activarlo igual tiene que poder verse, no solo cuando ya hay algo
-          que mostrar en la tabla. */}
-      {orders && orders.length > 0 && (
-        <div className="flex flex-wrap gap-3">
-          <div className="relative max-w-sm flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Buscar por # de orden, email o nombre..."
-              className="pl-8"
-            />
-          </div>
-          <Select
-            value={statusFilter}
-            onValueChange={(v) => {
-              setStatusFilter((v as OrderStatus | "ALL") ?? "ALL");
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue>
-                {(value: OrderStatus | "ALL") =>
-                  value === "ALL" ? "Todos los estados" : ORDER_STATUS_LABEL[value]
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Todos los estados</SelectItem>
-              {statusOptions.map((status) => (
-                <SelectItem key={status} value={status}>
-                  {ORDER_STATUS_LABEL[status]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Label className="rounded-md border border-input px-3 py-2 font-normal text-muted-foreground">
-            <Checkbox
-              checked={includePending}
-              onCheckedChange={(checked) => {
-                const next = checked === true;
-                setIncludePending(next);
-                // Si apaga el toggle mientras estaba filtrando justo por
-                // "Pendiente", ese valor deja de existir en `statusOptions`
-                // — se regresa a "Todos los estados" para no dejar el
-                // Select apuntando a una opción que ya no está.
-                if (!next && statusFilter === "PENDING") setStatusFilter("ALL");
-                setPage(1);
-              }}
-              aria-label="Incluir pendientes"
-            />
-            Incluir pendientes
-          </Label>
-          <Select
-            value={shippingMethodFilter}
-            onValueChange={(v) => {
-              setShippingMethodFilter(v ?? "ALL");
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue>
-                {(value: string) => (value === "ALL" ? "Todos los envíos" : value)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Todos los envíos</SelectItem>
-              {shippingMethodOptions.map((method) => (
-                <SelectItem key={method} value={method}>
-                  {method}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Órdenes"
+        subtitle={`${stats.total} ${stats.total === 1 ? "orden" : "órdenes"} en total`}
+        actions={
+          canOperate ? (
+            <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={() => setExportOpen(true)}>
+              <Download className="size-4" />
+              Exportar producción (Excel)
+            </Button>
+          ) : undefined
+        }
+      />
 
-      {visibleOrders && visibleOrders.length === 0 && (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border py-16 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <PackageSearch className="size-5" />
-          </span>
-          {!includePending && orders && orders.length > 0 ? (
-            <>
-              <p className="text-sm font-medium">No hay órdenes aprobadas</p>
-              <p className="text-sm text-muted-foreground">
-                Hay {orders.length} orden{orders.length === 1 ? "" : "es"} pendiente
-                {orders.length === 1 ? "" : "s"} por pagar — activa &quot;Incluir pendientes&quot;
-                arriba para verlas.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-medium">Todavía no hay órdenes</p>
-              <p className="text-sm text-muted-foreground">
-                Van a aparecer acá en cuanto alguien compre en la tienda.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-
-      {filtered && filtered.length === 0 && visibleOrders && visibleOrders.length > 0 && (
-        <div className="rounded-lg border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-          Ninguna orden coincide con el filtro.
-        </div>
-      )}
-
-      {filtered && filtered.length > 0 && paginated && (
-        <>
-          <Card className="overflow-hidden py-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Orden</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Envío</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Total</TableHead>
-                  <TableHead>Fecha</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginated.map((order) => (
-                  <TableRow key={order.id}>
-                    <TableCell className="font-medium">
-                      <Link href={`/ordenes/${order.id}`} className="hover:underline">
-                        {order.orderNumber}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {order.shippingAddress.fullName}
-                      <div className="text-xs">{order.email}</div>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {order.shippingMethod}
-                      {order.shippingMethodDescription && (
-                        <div className="text-xs">{order.shippingMethodDescription}</div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={statusBadgeVariant(order.status)}>
-                        {ORDER_STATUS_LABEL[order.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{formatCurrency(order.total)}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {new Date(order.createdAt).toLocaleDateString("es-MX")}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+      <div className="hidden grid-cols-4 gap-3 md:grid">
+        {[
+          { label: "Total", value: String(stats.total) },
+          { label: "Pagadas", value: String(stats.paid) },
+          { label: "Canceladas o reembolsadas", value: String(stats.off) },
+          { label: "Reembolsado", value: formatCurrency(stats.refunded) },
+        ].map((s) => (
+          <Card key={s.label} className="gap-1 px-4 py-3.5">
+            <p className="text-xs font-semibold text-muted-foreground">{s.label}</p>
+            <p className="text-2xl font-black tracking-tight">{s.value}</p>
           </Card>
+        ))}
+      </div>
 
-          {pageCount > 1 && (
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                Mostrando {(currentPage - 1) * PAGE_SIZE + 1}–
-                {Math.min(currentPage * PAGE_SIZE, filtered.length)} de {filtered.length}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage(currentPage - 1)}
-                >
-                  <ChevronLeft className="size-4" />
-                  Anterior
-                </Button>
-                <span className="text-sm text-muted-foreground">
-                  Página {currentPage} de {pageCount}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1"
-                  disabled={currentPage >= pageCount}
-                  onClick={() => setPage(currentPage + 1)}
-                >
-                  Siguiente
-                  <ChevronRight className="size-4" />
-                </Button>
-              </div>
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+        {VIEWS.filter((v) => v.key !== "returns" || canOperate).map((v) => {
+          const on = view === v.key;
+          return (
+            <button
+              key={v.key}
+              type="button"
+              onClick={() => {
+                setView(v.key);
+                resetPaging();
+              }}
+              className={cn(
+                "min-h-11 shrink-0 rounded-full border px-4 text-[13px] font-bold transition-colors",
+                on
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-line bg-card hover:bg-muted"
+              )}
+            >
+              {v.label} · {viewCounts[v.key]}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 md:gap-3">
+        {SHIP_OPTIONS.map((s) => {
+          const on = shipFilter === s.key;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => {
+                setShipFilter(s.key);
+                resetPaging();
+              }}
+              className={cn(
+                "flex min-h-11 flex-col items-start gap-0.5 rounded-[14px] border-2 bg-card px-3 py-2.5 text-left transition-colors md:px-4 md:py-3",
+                on ? "border-primary" : "border-border hover:border-line"
+              )}
+            >
+              <span className="text-[13px] leading-tight font-extrabold md:text-sm">{s.label}</span>
+              <span className="hidden text-xs text-muted-foreground md:block">{s.sub}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-60 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              resetPaging();
+            }}
+            placeholder="Buscar por folio, clienta, correo o guía"
+            className="h-11 pl-9"
+          />
+        </div>
+        <FilterSelect
+          value={dueFilter}
+          onChange={(v) => {
+            setDueFilter(v as DueFilter);
+            resetPaging();
+          }}
+          options={DUE_OPTIONS.map((d) => ({ value: d.key, label: d.label }))}
+          width="w-52"
+        />
+        <FilterSelect
+          value={productFilter}
+          onChange={(v) => {
+            setProductFilter(v);
+            resetPaging();
+          }}
+          options={[{ value: "ALL", label: "Producto: todos" }, ...productOptions.map((p) => ({ value: p, label: p }))]}
+          width="w-56"
+        />
+        <FilterSelect
+          value={sizeFilter}
+          onChange={(v) => {
+            setSizeFilter(v);
+            resetPaging();
+          }}
+          options={[{ value: "ALL", label: "Talla: todas" }, ...sizeOptions.map((s) => ({ value: s, label: s }))]}
+          width="w-40"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 gap-1.5"
+          aria-expanded={showMore}
+          onClick={() => setShowMore((v) => !v)}
+        >
+          <SlidersHorizontal className="size-4" />
+          Más filtros{activeFilters > 0 ? ` · ${activeFilters}` : ""}
+        </Button>
+      </div>
+
+      {showMore && (
+        <Card className="gap-4 px-4 py-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Pagada desde
+              <Input
+                type="date"
+                value={paidFrom}
+                max={paidTo || undefined}
+                onChange={(e) => {
+                  setPaidFrom(e.target.value);
+                  resetPaging();
+                }}
+                className="h-11"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Hasta
+              <Input
+                type="date"
+                value={paidTo}
+                min={paidFrom || undefined}
+                onChange={(e) => {
+                  setPaidTo(e.target.value);
+                  resetPaging();
+                }}
+                className="h-11"
+              />
+            </label>
+            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Estado de la República
+              <FilterSelect
+                value={stateFilter}
+                onChange={(v) => {
+                  setStateFilter(v);
+                  resetPaging();
+                }}
+                options={[{ value: "ALL", label: "Todos" }, ...stateOptions.map((s) => ({ value: s, label: s }))]}
+                width="w-full"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Cupón
+              <FilterSelect
+                value={couponFilter}
+                onChange={(v) => {
+                  setCouponFilter(v as typeof couponFilter);
+                  resetPaging();
+                }}
+                options={[
+                  { value: "any", label: "Con o sin cupón" },
+                  { value: "with", label: "Solo con cupón" },
+                  { value: "without", label: "Solo sin cupón" },
+                ]}
+                width="w-full"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Clienta
+              <FilterSelect
+                value={customerFilter}
+                onChange={(v) => {
+                  setCustomerFilter(v as typeof customerFilter);
+                  resetPaging();
+                }}
+                options={[
+                  { value: "any", label: "Todas" },
+                  { value: "first", label: "Primera compra" },
+                  { value: "returning", label: "Ya había comprado" },
+                ]}
+                width="w-full"
+              />
+            </div>
+          </div>
+          {activeFilters > 0 && (
+            <div>
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Quitar filtros
+              </Button>
             </div>
           )}
-        </>
+        </Card>
       )}
 
-      <ExportProductionDialog open={exportOpen} onOpenChange={setExportOpen} orders={orders ?? []} />
+      {selected.size > 0 && (
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-chip-plum px-4 py-3 shadow-sm">
+          <span className="mr-auto text-sm font-bold text-chip-plum-fg">
+            {selected.size} {selected.size === 1 ? "orden seleccionada" : "órdenes seleccionadas"}
+          </span>
+          {canOperate && bulkProcessing.length > 0 && (
+            <Button type="button" className="min-h-11" disabled={bulkBusy} onClick={handleBulkProcessing}>
+              {bulkBusy && <Loader2 className="size-4 animate-spin" />}
+              Marcar En proceso ({bulkProcessing.length} Estándar)
+            </Button>
+          )}
+          <Link
+            href={printHref}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-semibold hover:bg-muted"
+          >
+            <Printer className="size-4" />
+            Imprimir resúmenes
+          </Link>
+          {canOperate && (
+            <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={handleExportSelection}>
+              <Download className="size-4" />
+              Exportar selección
+            </Button>
+          )}
+          <Button type="button" variant="ghost" className="min-h-11" onClick={() => setSelected(new Set())}>
+            Quitar selección
+          </Button>
+        </div>
+      )}
+
+      <Card className="overflow-hidden py-0">
+        {filtered.length === 0 ? (
+          <p className="px-6 py-12 text-center text-sm text-muted-foreground">
+            Ninguna orden coincide con la búsqueda o el filtro.
+          </p>
+        ) : (
+          <>
+            {/* Escritorio: tabla */}
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="w-10">
+                      <Checkbox
+                        aria-label="Seleccionar todas las de esta página"
+                        checked={allOnPageSelected}
+                        onCheckedChange={togglePage}
+                      />
+                    </TableHead>
+                    <TableHead>Orden y clienta</TableHead>
+                    <TableHead>Piezas</TableHead>
+                    <TableHead>Envío</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Entrega prometida</TableHead>
+                    {canOperate && <TableHead>Siguiente paso</TableHead>}
+                    <TableHead className="text-right">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pageRows.map((order) => {
+                    const due = dueInfo(order, now);
+                    const next = nextActionFor(order, pendingReturnIds.has(order.id));
+                    const first = order.items[0];
+                    const isSel = selected.has(order.id);
+                    return (
+                      <TableRow
+                        key={order.id}
+                        className={cn("cursor-pointer", isSel && "bg-chip-plum/50")}
+                        onClick={() => openOrder(order)}
+                      >
+                        <TableCell onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            aria-label={`Seleccionar ${order.orderNumber}`}
+                            checked={isSel}
+                            onCheckedChange={() => toggleOne(order.id)}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-extrabold">{order.orderNumber}</p>
+                          <p className="text-xs text-muted-foreground">{order.shippingAddress.fullName}</p>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Thumb src={first?.productImage} alt={first?.productName ?? ""} />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
+                              {first && (
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {itemVariantLabel(first)} · {first.quantity}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
+                            {shippingKindLabel(order)}
+                          </StatusChip>
+                          <p className="mt-1 text-xs text-muted-foreground">{guideSummary(order)}</p>
+                        </TableCell>
+                        <TableCell>
+                          <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
+                        </TableCell>
+                        <TableCell>
+                          {due ? (
+                            <span className={cn("text-[13px] font-bold", DUE_TEXT_CLASS[due.tone])}>{due.label}</span>
+                          ) : (
+                            <span className="text-[13px] text-muted-foreground">
+                              {order.status === "PENDING" ? "Aún sin pagar" : "—"}
+                            </span>
+                          )}
+                        </TableCell>
+                        {canOperate && (
+                          <TableCell>
+                            {next.action ? (
+                              <span className="text-[13px] font-bold text-primary">{next.action}</span>
+                            ) : (
+                              <span className="text-[13px] text-muted-foreground">{next.note}</span>
+                            )}
+                          </TableCell>
+                        )}
+                        <TableCell className="text-right font-bold">{formatCurrency(order.total)}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Teléfono: una tarjeta por orden */}
+            <ul className="divide-y divide-border md:hidden">
+              {pageRows.map((order) => {
+                const due = dueInfo(order, now);
+                const next = nextActionFor(order, pendingReturnIds.has(order.id));
+                const first = order.items[0];
+                const isSel = selected.has(order.id);
+                return (
+                  <li key={order.id} className={cn("flex gap-3 px-4 py-3.5", isSel && "bg-chip-plum/50")}>
+                    <Checkbox
+                      className="mt-1 size-5"
+                      aria-label={`Seleccionar ${order.orderNumber}`}
+                      checked={isSel}
+                      onCheckedChange={() => toggleOne(order.id)}
+                    />
+                    <button type="button" className="flex min-w-0 flex-1 flex-col gap-1.5 text-left" onClick={() => openOrder(order)}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold">{order.orderNumber}</span>
+                        <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Thumb src={first?.productImage} alt={first?.productName ?? ""} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
+                          {first && (
+                            <p className="truncate text-xs text-muted-foreground">
+                              {itemVariantLabel(first)} · {first.quantity}
+                            </p>
+                          )}
+                          <p className="truncate text-xs text-muted-foreground">{order.shippingAddress.fullName}</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
+                          {shippingKindLabel(order)}
+                        </StatusChip>
+                        {due && <span className={cn("text-[13px] font-bold", DUE_TEXT_CLASS[due.tone])}>{due.label}</span>}
+                        {canOperate && next.action && (
+                          <span className="text-[13px] font-bold text-primary">{next.action}</span>
+                        )}
+                        <span className="ml-auto text-sm font-bold">{formatCurrency(order.total)}</span>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </Card>
+
+      {filtered.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted-foreground">
+          <p>
+            Mostrando {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} de{" "}
+            {filtered.length} · primero las que vencen antes
+          </p>
+          <div className="flex items-center gap-2">
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => {
+                setPageSize(v ? Number(v) : 10);
+                resetPaging();
+              }}
+            >
+              <SelectTrigger className="h-11 w-36">
+                <SelectValue>{(v: string) => `${v} por página`}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZES.map((n) => (
+                  <SelectItem key={n} value={String(n)}>
+                    {n} por página
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 gap-1"
+              disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              <ChevronLeft className="size-4" />
+              Anterior
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 gap-1"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              Siguiente
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        Al abrir una orden puedes pasar a la anterior o a la siguiente de esta misma lista, con el filtro que tengas
+        puesto.
+      </p>
+
+      {canOperate && (
+        <ExportProductionDialog open={exportOpen} onOpenChange={setExportOpen} orders={orders} />
+      )}
     </div>
+  );
+}
+
+function Thumb({ src, alt }: { src?: string; alt: string }) {
+  return (
+    <div className="size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt={alt} className="h-full w-full object-cover" />
+      )}
+    </div>
+  );
+}
+
+function FilterSelect({
+  value,
+  onChange,
+  options,
+  width,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+  width: string;
+}) {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v ?? options[0]?.value ?? "")}>
+      <SelectTrigger className={cn("h-11", width)}>
+        <SelectValue>{(v: string) => options.find((o) => o.value === v)?.label ?? ""}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
