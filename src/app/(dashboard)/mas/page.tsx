@@ -11,7 +11,7 @@ import { roleLabelFor } from "@/lib/role-label";
 const MORE_LINKS = [
   { href: "/productos", label: "Productos", hint: "Catálogo y categorías" },
   { href: "/promociones", label: "Promociones", hint: "Cupones y descuentos" },
-  { href: "/inicio", label: "Portada y reseñas", hint: "Portada, banner y testimonios" },
+  { href: "/inicio", label: "Portada y reseñas", hint: "Portada, banner y reseñas" },
   { href: "/configuracion", label: "Tienda y horario", hint: "Nombre, logo y días de pedidos" },
   { href: "/envios-automatizados", label: "Envíos y guías", hint: "Saldo, origen y paquetes" },
   { href: "/usuarios", label: "Equipo y roles", hint: "Quién tiene acceso y con qué rol" },

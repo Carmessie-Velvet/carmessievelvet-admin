@@ -48,7 +48,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     items: [
       { key: "productos", href: "/productos", label: "Productos", short: "Productos", icon: ShoppingBag, also: ["/categorias"] },
       { key: "promociones", href: "/promociones", label: "Promociones", short: "Promos", icon: Tag },
-      { key: "escaparate", href: "/inicio", label: "Portada y reseñas", short: "Portada", icon: ImageIcon, also: ["/banner", "/testimonios"] },
+      { key: "escaparate", href: "/inicio", label: "Portada y reseñas", short: "Portada", icon: ImageIcon },
     ],
   },
   {

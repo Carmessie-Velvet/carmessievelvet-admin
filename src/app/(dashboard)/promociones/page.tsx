@@ -21,6 +21,7 @@ import {
   type PromoStatus,
 } from "@/lib/promo-view";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { TabPills } from "@/components/layout/TabPills";
 import { PromoRow } from "@/components/promos/PromoRow";
 import { CouponForm } from "@/components/promos/CouponForm";
 import { DiscountForm } from "@/components/promos/DiscountForm";
@@ -220,26 +221,7 @@ function Promotions() {
       {coupons && discounts && (
         <>
           <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4">
-            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:gap-2 md:overflow-visible md:px-0" role="tablist">
-              {tabs.map((t) => {
-                const on = tab === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => changeTab(t.key)}
-                    className={cn(
-                      "h-9 shrink-0 rounded-full border px-3 text-[13px] font-bold transition-colors md:h-8",
-                      on ? "border-primary bg-primary text-primary-foreground" : "border-line bg-card hover:bg-muted"
-                    )}
-                  >
-                    {t.label} · {t.count}
-                  </button>
-                );
-              })}
-            </div>
+            <TabPills tabs={tabs} value={tab} onChange={changeTab} />
             <p className="text-[13px] text-muted-foreground md:max-w-[34rem] md:text-right">
               <span className="font-bold text-foreground">Así lo ve la clienta ahora:</span> {liveLine}
             </p>

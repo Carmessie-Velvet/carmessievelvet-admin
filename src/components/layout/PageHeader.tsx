@@ -9,11 +9,14 @@ export function PageHeader({
   title,
   subtitle,
   actions,
+  actionsClassName,
   className,
 }: {
   title: string;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
+  /** Para esconder o acomodar el grupo de acciones según el tamaño de pantalla. */
+  actionsClassName?: string;
   className?: string;
 }) {
   return (
@@ -22,7 +25,7 @@ export function PageHeader({
         <h1 className="text-[26px] font-black tracking-[-0.02em] md:text-3xl">{title}</h1>
         {subtitle && <div className="mt-0.5 text-[13px] text-muted-foreground">{subtitle}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className={cn("flex flex-wrap items-center gap-2", actionsClassName)}>{actions}</div>}
     </header>
   );
 }
