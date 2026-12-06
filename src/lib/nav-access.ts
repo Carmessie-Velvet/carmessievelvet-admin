@@ -13,7 +13,7 @@ interface NavRoute {
  * `AppSidebar.tsx` la usa para filtrar el menú y `AuthGuard.tsx` para
  * redirigir si alguien navega a mano a una ruta que su rol no puede ver,
  * así el menú y el acceso real nunca quedan desincronizados. Pedido
- * explícito de la clienta: MARKETING solo ve Productos/Cupones/Descuentos,
+ * explícito de la clienta: MARKETING solo ve Productos/Promociones (cupones y descuentos),
  * SALES solo ve Órdenes/Devoluciones — el resto del panel (Inicio,
  * Categorías, Métodos de envío, Envíos automatizados, Usuarios,
  * Configuración, y el Dashboard con cifras financieras) se queda
@@ -42,8 +42,6 @@ const NAV_ROUTES: NavRoute[] = [
   // Producción (rediseño 2026-12): Ventas también la ve — decisión de la clienta.
   { href: "/produccion", roles: [...FULL_ACCESS_ROLES, "SALES"] },
   { href: "/promociones", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
-  { href: "/cupones", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
-  { href: "/descuentos", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
   // Pantalla "Más" del teléfono: cualquier rol del panel (cada uno ve solo sus accesos).
   { href: "/mas", roles: [...FULL_ACCESS_ROLES, "MARKETING", "SALES", "SUPPORT"] },
   { href: "/metodos-envio", roles: FULL_ACCESS_ROLES },

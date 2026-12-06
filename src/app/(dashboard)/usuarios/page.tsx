@@ -793,7 +793,7 @@ export default function UsersPage() {
               <p className="text-xs text-muted-foreground">
                 {roleValue === "USER"
                   ? "Cliente: le quita todos los roles del panel — deja de poder entrar y queda como una cuenta normal de la tienda."
-                  : "Ventas ve Órdenes y Devoluciones; Marketing ve Productos, Cupones y Descuentos; Atención al cliente solo ve Órdenes (consultar, reenviar el correo, dejar notas y descargar la guía — no cambia estatus ni cancela); Admin ve todo el panel."}
+                  : "Ventas ve Órdenes y Devoluciones; Marketing ve Productos y Promociones (cupones y descuentos); Atención al cliente solo ve Órdenes (consultar, reenviar el correo, dejar notas y descargar la guía — no cambia estatus ni cancela); Admin ve todo el panel."}
               </p>
             </div>
             <DialogFooter>

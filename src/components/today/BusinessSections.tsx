@@ -268,7 +268,7 @@ export function PeopleSection({ dashboard }: { dashboard: ApiStatsDashboard }) {
             subtitle={`${formatCurrency(coupons.discountTotal)} descontado · ${
               coupons.usageRate !== null ? `${Math.round(coupons.usageRate * 100)}% de las órdenes pagadas` : "—"
             }`}
-            action={<PanelLink href="/cupones">Ver cupones</PanelLink>}
+            action={<PanelLink href="/promociones">Ver promociones</PanelLink>}
           >
             <ul className="flex flex-col gap-1.5">
               {coupons.top.map((c) => (

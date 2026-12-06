@@ -13,8 +13,8 @@ import {
 /**
  * Menú del panel (rediseño 2026-12): tres grupos — Operación, Tienda y
  * Negocio — con una sola entrada por tema. `also` lista las rutas que viven
- * dentro de esa entrada (por ejemplo «Promociones» agrupa cupones y
- * descuentos) para resaltarla mientras se está en cualquiera de ellas.
+ * dentro de esa entrada (por ejemplo «Productos» agrupa las categorías)
+ * para resaltarla mientras se está en cualquiera de ellas.
  * Quién ve qué lo decide `lib/nav-access.ts`.
  */
 export interface PanelNavItem {
@@ -47,7 +47,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     label: "Tienda",
     items: [
       { key: "productos", href: "/productos", label: "Productos", short: "Productos", icon: ShoppingBag, also: ["/categorias"] },
-      { key: "promociones", href: "/promociones", label: "Promociones", short: "Promos", icon: Tag, also: ["/cupones", "/descuentos"] },
+      { key: "promociones", href: "/promociones", label: "Promociones", short: "Promos", icon: Tag },
       { key: "escaparate", href: "/inicio", label: "Portada y reseñas", short: "Portada", icon: ImageIcon, also: ["/banner", "/testimonios"] },
     ],
   },
