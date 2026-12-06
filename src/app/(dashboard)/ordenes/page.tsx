@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -43,6 +44,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -108,6 +116,47 @@ const DUE_OPTIONS: { key: DueFilter; label: string }[] = [
 
 const PAGE_SIZES = [10, 25, 50];
 
+type SortKey = "recent" | "oldest" | "due" | "totalDesc" | "totalAsc";
+
+/** `label` va en el menú; `hint` completa «Mostrando 1–10 de 40 · …» al pie de la lista. */
+const SORT_OPTIONS: { key: SortKey; label: string; hint: string }[] = [
+  { key: "recent", label: "Más recientes", hint: "las más recientes primero" },
+  { key: "oldest", label: "Más antiguas", hint: "las más antiguas primero" },
+  { key: "due", label: "Entrega más próxima", hint: "primero las que vencen antes" },
+  { key: "totalDesc", label: "Total: de mayor a menor", hint: "las de mayor total primero" },
+  { key: "totalAsc", label: "Total: de menor a mayor", hint: "las de menor total primero" },
+];
+
+/** Cuándo se hizo el pedido, para ordenar por fecha. */
+function createdTime(order: ApiOrder): number {
+  return new Date(order.createdAt).getTime();
+}
+
+function compareOrders(a: ApiOrder, b: ApiOrder, sort: SortKey, now: Date): number {
+  switch (sort) {
+    case "recent":
+      return createdTime(b) - createdTime(a);
+    case "oldest":
+      return createdTime(a) - createdTime(b);
+    case "due":
+      return compareByDue(a, b, now);
+    case "totalDesc":
+      return b.total - a.total || createdTime(b) - createdTime(a);
+    case "totalAsc":
+      return a.total - b.total || createdTime(b) - createdTime(a);
+  }
+}
+
+/** «6 dic» (con el año si no es el actual) — el día en que se hizo el pedido. */
+function orderedOn(order: ApiOrder, now: Date): string {
+  const d = new Date(order.createdAt);
+  return d.toLocaleDateString("es-MX", {
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
 
 /** Fecha en que se pagó la orden (o se hizo, si falta), como `YYYY-MM-DD` local — para el filtro por rango. */
 function paidDay(order: ApiOrder): string {
@@ -119,7 +168,8 @@ function paidDay(order: ApiOrder): string {
 
 /**
  * La lista admite un enlace con la vista ya elegida — `/ordenes?vista=paid&envio=ex`
- * (así abren las tarjetas de «Hoy»). Sin parámetros, arranca en «Activas».
+ * (así abren las tarjetas de «Hoy»). Sin parámetros, arranca en «Activas» y con las
+ * órdenes más recientes primero; `&orden=entrega` las pone por fecha prometida.
  */
 export default function OrdersPage() {
   return (
@@ -153,6 +203,10 @@ function OrdersView() {
   const [shipFilter, setShipFilter] = useState<"all" | "ex" | "std">(() => {
     const requested = searchParams.get("envio");
     return requested === "ex" || requested === "std" ? requested : "all";
+  });
+  const [sort, setSort] = useState<SortKey>(() => {
+    const requested = searchParams.get("orden");
+    return requested === "entrega" ? "due" : "recent";
   });
   const [query, setQuery] = useState("");
   const [dueFilter, setDueFilter] = useState<DueFilter>("any");
@@ -282,11 +336,12 @@ function OrdersView() {
         }
         return true;
       })
-      .sort((a, b) => compareByDue(a, b, now));
+      .sort((a, b) => compareOrders(a, b, sort, now));
   }, [
     orders,
     ctx,
     view,
+    sort,
     shipFilter,
     query,
     dueFilter,
@@ -564,6 +619,14 @@ function OrdersView() {
         <p className="hidden text-xs text-muted-foreground md:block">
           {SHIP_OPTIONS.find((o) => o.key === shipFilter)?.sub}
         </p>
+        <SortMenu
+          value={sort}
+          onChange={(next) => {
+            setSort(next);
+            resetPaging();
+          }}
+          className="ml-auto hidden md:inline-flex"
+        />
       </div>
 
       <div className="flex items-center gap-2 md:flex-wrap">
@@ -601,6 +664,15 @@ function OrdersView() {
             </span>
           )}
         </Button>
+        <SortMenu
+          compact
+          value={sort}
+          onChange={(next) => {
+            setSort(next);
+            resetPaging();
+          }}
+          className="md:hidden"
+        />
       </div>
 
       {showMore && (
@@ -769,7 +841,9 @@ function OrdersView() {
                         </TableCell>
                         <TableCell>
                           <p className="font-extrabold">{order.orderNumber}</p>
-                          <p className="text-xs text-muted-foreground">{order.shippingAddress.fullName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {order.shippingAddress.fullName} · {orderedOn(order, now)}
+                          </p>
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-3">
@@ -836,7 +910,10 @@ function OrdersView() {
                     />
                     <button type="button" className="flex min-w-0 flex-1 flex-col gap-1.5 text-left" onClick={() => openOrder(order)}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold">{order.orderNumber}</span>
+                        <span className="min-w-0 truncate">
+                          <span className="font-extrabold">{order.orderNumber}</span>
+                          <span className="text-xs text-muted-foreground"> · {orderedOn(order, now)}</span>
+                        </span>
                         <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
                       </div>
                       <div className="flex items-center gap-2.5">
@@ -877,7 +954,7 @@ function OrdersView() {
         <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted-foreground">
           <p>
             Mostrando {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} de{" "}
-            {filtered.length} · primero las que vencen antes
+            {filtered.length} · {SORT_OPTIONS.find((o) => o.key === sort)?.hint}
           </p>
           <div className="flex items-center gap-2">
             <Select
@@ -931,6 +1008,45 @@ function OrdersView() {
         <ExportProductionDialog open={exportOpen} onOpenChange={setExportOpen} orders={orders} />
       )}
     </div>
+  );
+}
+
+/** Cambia el orden de la lista. En teléfono es solo el ícono, para no quitarle lugar a la búsqueda. */
+function SortMenu({
+  value,
+  onChange,
+  compact,
+  className,
+}: {
+  value: SortKey;
+  onChange: (value: SortKey) => void;
+  compact?: boolean;
+  className?: string;
+}) {
+  const current = SORT_OPTIONS.find((o) => o.key === value) ?? SORT_OPTIONS[0];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Ordenar: ${current.label}`}
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line bg-card text-[13px] font-bold transition-colors hover:bg-muted",
+          compact ? "size-10" : "h-9 px-3",
+          className
+        )}
+      >
+        <ArrowUpDown className="size-4" aria-hidden="true" />
+        {!compact && <span>Orden: {current.label}</span>}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-52">
+        <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(v as SortKey)}>
+          {SORT_OPTIONS.map((o) => (
+            <DropdownMenuRadioItem key={o.key} value={o.key} className="py-2 md:py-1">
+              {o.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

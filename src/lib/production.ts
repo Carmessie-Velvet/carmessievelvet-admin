@@ -1,4 +1,4 @@
-import { dueInfo, isInProduction, matchesDueFilter, startOfWeek, type DueInfo } from "@/lib/lead-time";
+import { dueInfo, isInProduction, matchesDueFilter, promisedDate, startOfWeek, type DueInfo } from "@/lib/lead-time";
 import type { ApiOrder, OrderItem } from "@/types/orders";
 
 /**
@@ -35,6 +35,67 @@ export function matchesProductionTab(order: ApiOrder, tab: ProductionTab, now: D
       return info !== null && info.date >= afterNext;
     }
   }
+}
+
+/**
+ * Rango de fechas de entrega (la fecha prometida de cada orden) para ver solo
+ * lo que vence entre dos días. Cada extremo es un `YYYY-MM-DD` local, o `""`
+ * si ese lado queda abierto. Los dos días cuentan (inclusivos).
+ */
+export interface DueRange {
+  from: string;
+  to: string;
+}
+
+export const NO_DUE_RANGE: DueRange = { from: "", to: "" };
+
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Un `YYYY-MM-DD` válido o `""` — para leer el rango de un enlace sin fiarse de lo que traiga. */
+export function cleanDay(value: string | null | undefined): string {
+  return value && DAY_PATTERN.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
+}
+
+export function hasDueRange(range: DueRange): boolean {
+  return range.from !== "" || range.to !== "";
+}
+
+function dayKey(d: Date): string {
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** ¿La fecha prometida de la orden cae dentro del rango? Sin rango, todas entran. */
+export function matchesDueRange(order: ApiOrder, range: DueRange): boolean {
+  if (!hasDueRange(range)) return true;
+  const date = promisedDate(order);
+  if (!date) return false;
+  const day = dayKey(date);
+  if (range.from && day < range.from) return false;
+  if (range.to && day > range.to) return false;
+  return true;
+}
+
+function shortDay(value: string, now: Date): string {
+  const [y, m, d] = value.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("es-MX", {
+    day: "numeric",
+    month: "short",
+    ...(y !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+/** «del 5 dic al 20 dic», «desde el 5 dic», «hasta el 20 dic»; `null` sin rango. */
+export function describeDueRange(range: DueRange, now: Date = new Date()): string | null {
+  if (range.from && range.to) {
+    return range.from === range.to
+      ? `el ${shortDay(range.from, now)}`
+      : `del ${shortDay(range.from, now)} al ${shortDay(range.to, now)}`;
+  }
+  if (range.from) return `desde el ${shortDay(range.from, now)}`;
+  if (range.to) return `hasta el ${shortDay(range.to, now)}`;
+  return null;
 }
 
 /** Una prenda a coser: una línea simple, o cada prenda de un set por separado. */

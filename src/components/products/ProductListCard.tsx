@@ -61,16 +61,18 @@ export function ProductListCard({
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
       <div className="flex gap-3 p-3 md:flex-col md:gap-0 md:p-0">
+        {/* Misma proporción (4/5) y mismo recorte (centrado) que la tarjeta de la tienda,
+            para que la foto se vea aquí igual que ahí. */}
         <div
           className={cn(
-            "relative h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-muted md:h-44 md:w-full md:rounded-none",
-            dim && "opacity-70 grayscale"
+            "relative aspect-[4/5] w-16 shrink-0 self-start overflow-hidden rounded-lg bg-muted md:w-full md:rounded-none",
+            dim && "opacity-80 grayscale-[0.55]"
           )}
         >
           {product.images[0] && (
             // Las fotos reales pueden venir de cualquier host: <img> plano, no next/image.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={product.images[0]} alt="" className="h-full w-full object-cover object-top" />
+            <img src={product.images[0]} alt="" className="h-full w-full object-cover" />
           )}
         </div>
 

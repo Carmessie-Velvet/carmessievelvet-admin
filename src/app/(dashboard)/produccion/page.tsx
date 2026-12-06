@@ -12,10 +12,16 @@ import { dueInfo } from "@/lib/lead-time";
 import { DUE_TEXT_CLASS } from "@/lib/order-view";
 import {
   buildProductionGrid,
+  cleanDay,
+  describeDueRange,
   describeSelection,
+  hasDueRange,
+  matchesDueRange,
   matchesProductionTab,
+  NO_DUE_RANGE,
   ordersForSelection,
   PRODUCTION_TABS,
+  type DueRange,
   type ProductionSelection,
   type ProductionTab,
 } from "@/lib/production";
@@ -23,14 +29,16 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ProductionGridTable } from "@/components/production/ProductionGridTable";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import type { ApiOrder } from "@/types/orders";
 import { cn } from "@/lib/utils";
 
 /**
  * Producción (rediseño 2026-12): lo que hay que coser, por prenda y talla,
  * según la fecha que se le prometió a cada clienta (pago + 4 semanas, 6 en el
- * Buen Fin). Cada cantidad se puede tocar para ver de qué órdenes sale. La
- * ven el equipo con acceso completo y Ventas.
+ * Buen Fin). Cada cantidad se puede tocar para ver de qué órdenes sale. Se
+ * puede acotar a un rango de fechas de entrega (`?desde=2026-12-01&hasta=…`
+ * también funciona en el enlace). La ven el equipo con acceso completo y Ventas.
  */
 export default function ProductionPage() {
   return (
@@ -56,6 +64,10 @@ function ProductionView() {
     const requested = searchParams.get("vista");
     return PRODUCTION_TABS.find((t) => t.key === requested)?.key ?? "all";
   });
+  const [range, setRange] = useState<DueRange>(() => ({
+    from: cleanDay(searchParams.get("desde")),
+    to: cleanDay(searchParams.get("hasta")),
+  }));
   const [selection, setSelection] = useState<ProductionSelection | null>(null);
   const [exporting, setExporting] = useState(false);
   const [now] = useState(() => new Date());
@@ -87,17 +99,20 @@ function ProductionView() {
     };
   }, [handleError]);
 
+  // El rango de fechas acota todo lo demás: las cuentas de cada vista, la tabla y lo que se imprime o exporta.
+  const rangeOrders = useMemo(() => (orders ?? []).filter((o) => matchesDueRange(o, range)), [orders, range]);
+
   const counts = useMemo(() => {
     const result = {} as Record<ProductionTab, number>;
     for (const t of PRODUCTION_TABS) {
-      result[t.key] = (orders ?? []).filter((o) => matchesProductionTab(o, t.key, now)).length;
+      result[t.key] = rangeOrders.filter((o) => matchesProductionTab(o, t.key, now)).length;
     }
     return result;
-  }, [orders, now]);
+  }, [rangeOrders, now]);
 
   const tabOrders = useMemo(
-    () => (orders ?? []).filter((o) => matchesProductionTab(o, tab, now)),
-    [orders, tab, now]
+    () => rangeOrders.filter((o) => matchesProductionTab(o, tab, now)),
+    [rangeOrders, tab, now]
   );
   const grid = useMemo(() => buildProductionGrid(tabOrders, now), [tabOrders, now]);
   const lateCount = useMemo(
@@ -107,9 +122,15 @@ function ProductionView() {
   const panelOrders = useMemo(() => ordersForSelection(grid, selection), [grid, selection]);
   const panelPieces = panelOrders.reduce((sum, o) => sum + o.pieces, 0);
   const tabLabel = PRODUCTION_TABS.find((t) => t.key === tab)?.label ?? "";
+  const rangeText = describeDueRange(range, now);
 
   function pickTab(next: ProductionTab) {
     setTab(next);
+    setSelection(null);
+  }
+
+  function pickRange(next: DueRange) {
+    setRange(next);
     setSelection(null);
   }
 
@@ -127,7 +148,7 @@ function ProductionView() {
       const count = await exportProductionReport(tabOrders, {
         from: new Date(0),
         to: new Date(8.64e15),
-        label: `Producción · ${tabLabel}`,
+        label: `Producción · ${tabLabel}${rangeText ? ` · ${rangeText}` : ""}`,
       });
       toast.success(`Excel generado: ${count} ${count === 1 ? "orden" : "órdenes"} (${tabLabel.toLowerCase()}).`);
     } catch {
@@ -157,12 +178,17 @@ function ProductionView() {
   }
 
   const empty = grid.rows.length === 0;
+  const printParams = new URLSearchParams({ vista: tab });
+  if (range.from) printParams.set("desde", range.from);
+  if (range.to) printParams.set("hasta", range.to);
 
   return (
     <div className="flex flex-col gap-3.5 md:gap-4">
       <PageHeader
         title="Producción"
-        subtitle="Lo que hay que coser, según la fecha prometida."
+        subtitle={
+          rangeText ? `Lo que hay que coser con entrega ${rangeText}.` : "Lo que hay que coser, según la fecha prometida."
+        }
         actions={
           <>
             <Button
@@ -178,7 +204,7 @@ function ProductionView() {
               <span className="hidden md:inline">Exportar Excel</span>
             </Button>
             <Link
-              href={`/produccion/imprimir?vista=${tab}`}
+              href={`/produccion/imprimir?${printParams.toString()}`}
               target="_blank"
               rel="noopener"
               aria-disabled={empty}
@@ -239,11 +265,45 @@ function ProductionView() {
         })}
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:items-center md:gap-3">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
+            Entrega desde
+            <Input
+              type="date"
+              value={range.from}
+              max={range.to || undefined}
+              onChange={(e) => pickRange({ ...range, from: e.target.value })}
+              className="h-10 md:h-9 md:w-40"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
+            Hasta
+            <Input
+              type="date"
+              value={range.to}
+              min={range.from || undefined}
+              onChange={(e) => pickRange({ ...range, to: e.target.value })}
+              className="h-10 md:h-9 md:w-40"
+            />
+          </label>
+        </div>
+        {hasDueRange(range) && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => pickRange(NO_DUE_RANGE)}>
+            Quitar fechas
+          </Button>
+        )}
+      </div>
+
       {empty ? (
         <Card className="items-center px-6 py-12 text-center">
-          <p className="text-sm font-bold">No hay nada pendiente en esta vista.</p>
+          <p className="text-sm font-bold">
+            {hasDueRange(range) ? "No hay nada pendiente con entrega en esas fechas." : "No hay nada pendiente en esta vista."}
+          </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Aquí aparecen las órdenes pagadas que todavía no salen del taller.
+            {hasDueRange(range)
+              ? "Prueba con otro rango o quita las fechas para ver todo."
+              : "Aquí aparecen las órdenes pagadas que todavía no salen del taller."}
           </p>
         </Card>
       ) : (

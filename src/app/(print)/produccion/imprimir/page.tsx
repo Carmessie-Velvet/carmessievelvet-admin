@@ -5,7 +5,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Printer } from "lucide-react";
 import { ApiError } from "@/lib/api-client";
 import { orderService } from "@/services/order-service";
-import { buildProductionGrid, describeOrderLines, matchesProductionTab, PRODUCTION_TABS, type ProductionTab } from "@/lib/production";
+import {
+  buildProductionGrid,
+  cleanDay,
+  describeDueRange,
+  describeOrderLines,
+  matchesDueRange,
+  matchesProductionTab,
+  PRODUCTION_TABS,
+  type ProductionTab,
+} from "@/lib/production";
 import { compareByDue } from "@/lib/order-view";
 import { dueInfo } from "@/lib/lead-time";
 import { ProductionGridTable } from "@/components/production/ProductionGridTable";
@@ -13,7 +22,8 @@ import { Button } from "@/components/ui/button";
 import type { ApiOrder } from "@/types/orders";
 
 /**
- * La hoja de taller en papel: `/produccion/imprimir?vista=thisWeek`. Arriba
+ * La hoja de taller en papel: `/produccion/imprimir?vista=thisWeek` (y, si se
+ * acotó por fecha de entrega, `&desde=2026-12-01&hasta=2026-12-15`). Arriba
  * la tabla de prendas por talla; abajo, orden por orden, qué lleva cada una y
  * para cuándo — de la que vence antes a la que vence después.
  */
@@ -25,6 +35,8 @@ function WorkshopSheet() {
     ? (requested as ProductionTab)
     : "all";
   const tabLabel = PRODUCTION_TABS.find((t) => t.key === tab)?.label ?? "";
+  const from = cleanDay(searchParams.get("desde"));
+  const to = cleanDay(searchParams.get("hasta"));
 
   const [orders, setOrders] = useState<ApiOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,10 +66,11 @@ function WorkshopSheet() {
   const tabOrders = useMemo(
     () =>
       (orders ?? [])
-        .filter((o) => matchesProductionTab(o, tab, now))
+        .filter((o) => matchesProductionTab(o, tab, now) && matchesDueRange(o, { from, to }))
         .sort((a, b) => compareByDue(a, b, now)),
-    [orders, tab, now]
+    [orders, tab, from, to, now]
   );
+  const rangeText = describeDueRange({ from, to }, now);
   const grid = useMemo(() => buildProductionGrid(tabOrders, now), [tabOrders, now]);
 
   // Abre el diálogo de impresión una sola vez, cuando ya cargaron los datos.
@@ -82,7 +95,10 @@ function WorkshopSheet() {
       <style>{`@page { size: letter; margin: 14mm; }`}</style>
 
       <div className="mx-auto mb-4 flex max-w-[8.5in] items-center justify-between gap-2 px-4 print:hidden">
-        <p className="text-sm text-muted-foreground">Hoja de taller · {tabLabel}</p>
+        <p className="text-sm text-muted-foreground">
+          Hoja de taller · {tabLabel}
+          {rangeText ? ` · entrega ${rangeText}` : ""}
+        </p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={() => window.close()}>
             Cerrar
@@ -99,6 +115,7 @@ function WorkshopSheet() {
           <div>
             <p className="text-xs font-bold tracking-widest uppercase">Carmessie Velvet</p>
             <h1 className="text-2xl font-black">Hoja de taller · {tabLabel}</h1>
+            {rangeText && <p className="text-sm font-bold">Con entrega {rangeText}</p>}
           </div>
           <p className="text-right text-xs">
             Impresa el{" "}
