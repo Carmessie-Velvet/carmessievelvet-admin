@@ -8,9 +8,9 @@ import { orderService } from "@/services/order-service";
 import {
   buildProductionGrid,
   cleanDay,
-  describeDueRange,
+  describeOrderedRange,
   describeOrderLines,
-  matchesDueRange,
+  matchesOrderedRange,
   matchesProductionTab,
   PRODUCTION_TABS,
   type ProductionTab,
@@ -23,7 +23,7 @@ import type { ApiOrder } from "@/types/orders";
 
 /**
  * La hoja de taller en papel: `/produccion/imprimir?vista=thisWeek` (y, si se
- * acotó por fecha de entrega, `&desde=2026-12-01&hasta=2026-12-15`). Arriba
+ * acotó por el día en que se hicieron los pedidos, `&desde=2026-12-01&hasta=2026-12-15`). Arriba
  * la tabla de prendas por talla; abajo, orden por orden, qué lleva cada una y
  * para cuándo — de la que vence antes a la que vence después.
  */
@@ -66,11 +66,11 @@ function WorkshopSheet() {
   const tabOrders = useMemo(
     () =>
       (orders ?? [])
-        .filter((o) => matchesProductionTab(o, tab, now) && matchesDueRange(o, { from, to }))
+        .filter((o) => matchesProductionTab(o, tab, now) && matchesOrderedRange(o, { from, to }))
         .sort((a, b) => compareByDue(a, b, now)),
     [orders, tab, from, to, now]
   );
-  const rangeText = describeDueRange({ from, to }, now);
+  const rangeText = describeOrderedRange({ from, to }, now);
   const grid = useMemo(() => buildProductionGrid(tabOrders, now), [tabOrders, now]);
 
   // Abre el diálogo de impresión una sola vez, cuando ya cargaron los datos.
@@ -97,7 +97,7 @@ function WorkshopSheet() {
       <div className="mx-auto mb-4 flex max-w-[8.5in] items-center justify-between gap-2 px-4 print:hidden">
         <p className="text-sm text-muted-foreground">
           Hoja de taller · {tabLabel}
-          {rangeText ? ` · entrega ${rangeText}` : ""}
+          {rangeText ? ` · pedidos hechos ${rangeText}` : ""}
         </p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={() => window.close()}>
@@ -115,7 +115,7 @@ function WorkshopSheet() {
           <div>
             <p className="text-xs font-bold tracking-widest uppercase">Carmessie Velvet</p>
             <h1 className="text-2xl font-black">Hoja de taller · {tabLabel}</h1>
-            {rangeText && <p className="text-sm font-bold">Con entrega {rangeText}</p>}
+            {rangeText && <p className="text-sm font-bold">Pedidos hechos {rangeText}</p>}
           </div>
           <p className="text-right text-xs">
             Impresa el{" "}

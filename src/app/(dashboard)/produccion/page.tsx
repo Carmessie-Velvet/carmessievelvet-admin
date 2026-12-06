@@ -13,15 +13,15 @@ import { DUE_TEXT_CLASS } from "@/lib/order-view";
 import {
   buildProductionGrid,
   cleanDay,
-  describeDueRange,
+  describeOrderedRange,
   describeSelection,
-  hasDueRange,
-  matchesDueRange,
+  hasOrderedRange,
+  matchesOrderedRange,
   matchesProductionTab,
-  NO_DUE_RANGE,
+  NO_ORDERED_RANGE,
   ordersForSelection,
   PRODUCTION_TABS,
-  type DueRange,
+  type OrderedRange,
   type ProductionSelection,
   type ProductionTab,
 } from "@/lib/production";
@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
  * Producción (rediseño 2026-12): lo que hay que coser, por prenda y talla,
  * según la fecha que se le prometió a cada clienta (pago + 4 semanas, 6 en el
  * Buen Fin). Cada cantidad se puede tocar para ver de qué órdenes sale. Se
- * puede acotar a un rango de fechas de entrega (`?desde=2026-12-01&hasta=…`
+ * puede acotar a los pedidos hechos entre dos fechas (`?desde=2026-12-01&hasta=…`
  * también funciona en el enlace). La ven el equipo con acceso completo y Ventas.
  */
 export default function ProductionPage() {
@@ -64,7 +64,7 @@ function ProductionView() {
     const requested = searchParams.get("vista");
     return PRODUCTION_TABS.find((t) => t.key === requested)?.key ?? "all";
   });
-  const [range, setRange] = useState<DueRange>(() => ({
+  const [range, setRange] = useState<OrderedRange>(() => ({
     from: cleanDay(searchParams.get("desde")),
     to: cleanDay(searchParams.get("hasta")),
   }));
@@ -99,8 +99,8 @@ function ProductionView() {
     };
   }, [handleError]);
 
-  // El rango de fechas acota todo lo demás: las cuentas de cada vista, la tabla y lo que se imprime o exporta.
-  const rangeOrders = useMemo(() => (orders ?? []).filter((o) => matchesDueRange(o, range)), [orders, range]);
+  // El rango (día en que se hizo el pedido) acota todo lo demás: las cuentas de cada vista, la tabla y lo que se imprime o exporta.
+  const rangeOrders = useMemo(() => (orders ?? []).filter((o) => matchesOrderedRange(o, range)), [orders, range]);
 
   const counts = useMemo(() => {
     const result = {} as Record<ProductionTab, number>;
@@ -122,14 +122,14 @@ function ProductionView() {
   const panelOrders = useMemo(() => ordersForSelection(grid, selection), [grid, selection]);
   const panelPieces = panelOrders.reduce((sum, o) => sum + o.pieces, 0);
   const tabLabel = PRODUCTION_TABS.find((t) => t.key === tab)?.label ?? "";
-  const rangeText = describeDueRange(range, now);
+  const rangeText = describeOrderedRange(range, now);
 
   function pickTab(next: ProductionTab) {
     setTab(next);
     setSelection(null);
   }
 
-  function pickRange(next: DueRange) {
+  function pickRange(next: OrderedRange) {
     setRange(next);
     setSelection(null);
   }
@@ -148,7 +148,7 @@ function ProductionView() {
       const count = await exportProductionReport(tabOrders, {
         from: new Date(0),
         to: new Date(8.64e15),
-        label: `Producción · ${tabLabel}${rangeText ? ` · ${rangeText}` : ""}`,
+        label: `Producción · ${tabLabel}${rangeText ? ` · pedidos ${rangeText}` : ""}`,
       });
       toast.success(`Excel generado: ${count} ${count === 1 ? "orden" : "órdenes"} (${tabLabel.toLowerCase()}).`);
     } catch {
@@ -187,7 +187,7 @@ function ProductionView() {
       <PageHeader
         title="Producción"
         subtitle={
-          rangeText ? `Lo que hay que coser con entrega ${rangeText}.` : "Lo que hay que coser, según la fecha prometida."
+          rangeText ? `Lo que hay que coser de los pedidos hechos ${rangeText}.` : "Lo que hay que coser, según la fecha prometida."
         }
         actions={
           <>
@@ -268,7 +268,7 @@ function ProductionView() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:items-center md:gap-3">
           <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
-            Entrega desde
+            Pedidos hechos desde
             <Input
               type="date"
               value={range.from}
@@ -288,8 +288,8 @@ function ProductionView() {
             />
           </label>
         </div>
-        {hasDueRange(range) && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => pickRange(NO_DUE_RANGE)}>
+        {hasOrderedRange(range) && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => pickRange(NO_ORDERED_RANGE)}>
             Quitar fechas
           </Button>
         )}
@@ -298,10 +298,10 @@ function ProductionView() {
       {empty ? (
         <Card className="items-center px-6 py-12 text-center">
           <p className="text-sm font-bold">
-            {hasDueRange(range) ? "No hay nada pendiente con entrega en esas fechas." : "No hay nada pendiente en esta vista."}
+            {hasOrderedRange(range) ? "No hay nada pendiente de pedidos hechos en esas fechas." : "No hay nada pendiente en esta vista."}
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {hasDueRange(range)
+            {hasOrderedRange(range)
               ? "Prueba con otro rango o quita las fechas para ver todo."
               : "Aquí aparecen las órdenes pagadas que todavía no salen del taller."}
           </p>

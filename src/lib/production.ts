@@ -1,4 +1,4 @@
-import { dueInfo, isInProduction, matchesDueFilter, promisedDate, startOfWeek, type DueInfo } from "@/lib/lead-time";
+import { dueInfo, isInProduction, matchesDueFilter, startOfWeek, type DueInfo } from "@/lib/lead-time";
 import type { ApiOrder, OrderItem } from "@/types/orders";
 
 /**
@@ -38,16 +38,16 @@ export function matchesProductionTab(order: ApiOrder, tab: ProductionTab, now: D
 }
 
 /**
- * Rango de fechas de entrega (la fecha prometida de cada orden) para ver solo
- * lo que vence entre dos días. Cada extremo es un `YYYY-MM-DD` local, o `""`
- * si ese lado queda abierto. Los dos días cuentan (inclusivos).
+ * Rango de fechas **en que se hicieron los pedidos** (`createdAt`), para ver qué
+ * hay que coser de los pedidos de esos días. Cada extremo es un `YYYY-MM-DD`
+ * local, o `""` si ese lado queda abierto. Los dos días cuentan (inclusivos).
  */
-export interface DueRange {
+export interface OrderedRange {
   from: string;
   to: string;
 }
 
-export const NO_DUE_RANGE: DueRange = { from: "", to: "" };
+export const NO_ORDERED_RANGE: OrderedRange = { from: "", to: "" };
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -56,7 +56,7 @@ export function cleanDay(value: string | null | undefined): string {
   return value && DAY_PATTERN.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
 }
 
-export function hasDueRange(range: DueRange): boolean {
+export function hasOrderedRange(range: OrderedRange): boolean {
   return range.from !== "" || range.to !== "";
 }
 
@@ -66,12 +66,10 @@ function dayKey(d: Date): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-/** ¿La fecha prometida de la orden cae dentro del rango? Sin rango, todas entran. */
-export function matchesDueRange(order: ApiOrder, range: DueRange): boolean {
-  if (!hasDueRange(range)) return true;
-  const date = promisedDate(order);
-  if (!date) return false;
-  const day = dayKey(date);
+/** ¿El pedido se hizo dentro del rango? Sin rango, todos entran. */
+export function matchesOrderedRange(order: Pick<ApiOrder, "createdAt">, range: OrderedRange): boolean {
+  if (!hasOrderedRange(range)) return true;
+  const day = dayKey(new Date(order.createdAt));
   if (range.from && day < range.from) return false;
   if (range.to && day > range.to) return false;
   return true;
@@ -87,7 +85,7 @@ function shortDay(value: string, now: Date): string {
 }
 
 /** «del 5 dic al 20 dic», «desde el 5 dic», «hasta el 20 dic»; `null` sin rango. */
-export function describeDueRange(range: DueRange, now: Date = new Date()): string | null {
+export function describeOrderedRange(range: OrderedRange, now: Date = new Date()): string | null {
   if (range.from && range.to) {
     return range.from === range.to
       ? `el ${shortDay(range.from, now)}`
