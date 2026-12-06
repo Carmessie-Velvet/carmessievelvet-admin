@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -117,8 +117,27 @@ function paidDay(order: ApiOrder): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+/**
+ * La lista admite un enlace con la vista ya elegida — `/ordenes?vista=paid&envio=ex`
+ * (así abren las tarjetas de «Hoy»). Sin parámetros, arranca en «Activas».
+ */
 export default function OrdersPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-16 text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      }
+    >
+      <OrdersView />
+    </Suspense>
+  );
+}
+
+function OrdersView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const { confirm } = useConfirmDialog();
   const canOperate = canOperateOrders(user?.roles ?? []);
@@ -127,8 +146,14 @@ export default function OrdersPage() {
   const [pendingReturnIds, setPendingReturnIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
-  const [view, setView] = useState<ViewKey>("active");
-  const [shipFilter, setShipFilter] = useState<"all" | "ex" | "std">("all");
+  const [view, setView] = useState<ViewKey>(() => {
+    const requested = searchParams.get("vista");
+    return VIEWS.find((v) => v.key === requested)?.key ?? "active";
+  });
+  const [shipFilter, setShipFilter] = useState<"all" | "ex" | "std">(() => {
+    const requested = searchParams.get("envio");
+    return requested === "ex" || requested === "std" ? requested : "all";
+  });
   const [query, setQuery] = useState("");
   const [dueFilter, setDueFilter] = useState<DueFilter>("any");
   const [productFilter, setProductFilter] = useState("ALL");

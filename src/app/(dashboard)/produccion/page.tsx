@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Download, Loader2, Printer } from "lucide-react";
 import { orderService } from "@/services/order-service";
@@ -33,10 +33,29 @@ import { cn } from "@/lib/utils";
  * ven el equipo con acceso completo y Ventas.
  */
 export default function ProductionPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-16 text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      }
+    >
+      <ProductionView />
+    </Suspense>
+  );
+}
+
+function ProductionView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [orders, setOrders] = useState<ApiOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ProductionTab>("all");
+  const [tab, setTab] = useState<ProductionTab>(() => {
+    // `/produccion?vista=late` (así abre «Hoy») llega con la vista elegida.
+    const requested = searchParams.get("vista");
+    return PRODUCTION_TABS.find((t) => t.key === requested)?.key ?? "all";
+  });
   const [selection, setSelection] = useState<ProductionSelection | null>(null);
   const [exporting, setExporting] = useState(false);
   const [now] = useState(() => new Date());
