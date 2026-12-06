@@ -10,24 +10,10 @@ import { useAuth } from "@/context/auth-context";
 import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 
 const loginSchema = z.object({
-  email: z.string().email("Ingresa un email válido"),
+  email: z.string().email("Ingresa un correo válido"),
   password: z.string().min(1, "Ingresa tu contraseña"),
 });
 
@@ -39,6 +25,11 @@ function formatRetryAfter(seconds: number): string {
   return `${minutes} minuto${minutes === 1 ? "" : "s"}`;
 }
 
+/**
+ * Inicio de sesión (rediseño 2026-12): fondo ciruela de la marca con el logo
+ * en blanco y, encima, una tarjeta blanca con los dos campos. El error sale en
+ * una franja roja dentro de la tarjeta, justo arriba del botón.
+ */
 export default function LoginPage() {
   const router = useRouter();
   const { status, login } = useAuth();
@@ -64,90 +55,67 @@ export default function LoginPage() {
       } else if (error instanceof ApiError && error.status === 429) {
         setFormError(
           error.retryAfter
-            ? `Demasiados intentos fallidos. Probá de nuevo en ${formatRetryAfter(error.retryAfter)}.`
-            : "Demasiados intentos fallidos. Probá de nuevo más tarde."
+            ? `Demasiados intentos fallidos. Prueba de nuevo en ${formatRetryAfter(error.retryAfter)}.`
+            : "Demasiados intentos fallidos. Prueba de nuevo más tarde."
         );
       } else {
-        setFormError(
-          error instanceof Error ? error.message : "No se pudo iniciar sesión."
-        );
+        setFormError(error instanceof Error ? error.message : "No se pudo iniciar sesión.");
       }
     }
   }
 
   return (
-    <div className="flex min-h-svh flex-1 items-center justify-center bg-muted/30 px-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="items-center justify-items-center text-center">
-          <Image
-            src="/brand/carmessie-mark-ink.png"
-            alt="Carmessie Velvet"
-            width={160}
-            height={28}
-            className="mb-2 h-6 w-auto"
-            priority
-          />
-          <CardTitle>Panel de administración</CardTitle>
-          <CardDescription>Inicia sesión con tu cuenta de equipo.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Form {...form}>
-            <form
-              onSubmit={form.handleSubmit(onSubmit)}
-              className="flex flex-col gap-4"
-            >
-              <FormField
-                control={form.control}
-                name="email"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Email</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="email"
-                        autoComplete="email"
-                        placeholder="tu@carmessievelvet.com"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+    <div className="flex min-h-svh flex-1 flex-col items-center justify-center gap-5 bg-sidebar px-6 py-10">
+      <Image src="/brand/carmessie-mark-white.png" alt="Carmessie Velvet" width={180} height={32} className="h-auto w-44" priority />
 
-              <FormField
-                control={form.control}
-                name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contraseña</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="password"
-                        autoComplete="current-password"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+      <section className="flex w-full max-w-sm flex-col gap-3 rounded-[18px] bg-card p-5">
+        <div>
+          <h1 className="text-xl font-black">Panel de administración</h1>
+          <p className="text-[13px] text-muted-foreground">Inicia sesión con tu cuenta de equipo.</p>
+        </div>
 
-              {formError && (
-                <p className="text-sm text-destructive">{formError}</p>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-3" noValidate>
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem className="gap-1.5">
+                  <FormLabel className="text-[13px] font-bold">Correo</FormLabel>
+                  <FormControl>
+                    <Input type="email" autoComplete="email" placeholder="tu@carmessievelvet.com" className="h-11 rounded-[10px] md:h-11" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
               )}
+            />
 
-              <Button
-                type="submit"
-                disabled={form.formState.isSubmitting}
-                className="mt-2"
-              >
-                {form.formState.isSubmitting ? "Ingresando..." : "Ingresar"}
-              </Button>
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
+            <FormField
+              control={form.control}
+              name="password"
+              render={({ field }) => (
+                <FormItem className="gap-1.5">
+                  <FormLabel className="text-[13px] font-bold">Contraseña</FormLabel>
+                  <FormControl>
+                    <Input type="password" autoComplete="current-password" className="h-11 rounded-[10px] md:h-11" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {formError && (
+              <p role="alert" className="rounded-[10px] bg-chip-red px-3 py-2.5 text-sm font-bold text-chip-red-fg">
+                {formError}
+              </p>
+            )}
+
+            <Button type="submit" disabled={form.formState.isSubmitting} className="mt-1 h-11 rounded-xl text-sm font-extrabold">
+              {form.formState.isSubmitting ? "Ingresando…" : "Ingresar"}
+            </Button>
+          </form>
+        </Form>
+      </section>
     </div>
   );
 }
