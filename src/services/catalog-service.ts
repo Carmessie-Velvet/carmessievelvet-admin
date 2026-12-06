@@ -10,6 +10,13 @@ import type {
   UpdateApiProductPayload,
 } from "@/types/catalog";
 
+export interface SetSoldOutPayload {
+  soldOut: boolean;
+  size?: string;
+  color?: string;
+  componentId?: string;
+}
+
 export type ProductStatusFilter = "active" | "inactive" | "all";
 
 /**
@@ -38,6 +45,13 @@ export interface CatalogService {
   uploadProductVideo(sku: string, file: File): Promise<string | null>;
   deleteProductVideo(sku: string): Promise<string | null>;
   deleteProduct(sku: string): Promise<boolean>;
+  /**
+   * Marca una talla (o la de una prenda de un set) como agotada, o la vuelve a
+   * habilitar, sin tocar el resto del producto — `PATCH /products/:sku/sold-out`.
+   * `size` sin `color` aplica a todos los colores de esa talla; sin `size`,
+   * a todas las variantes (o a las de `componentId`).
+   */
+  setSoldOut(sku: string, payload: SetSoldOutPayload): Promise<void>;
   getTags(): Promise<ApiTag[]>;
   createTag(name: string): Promise<ApiTag>;
   updateTag(id: string, name: string): Promise<ApiTag>;
@@ -157,6 +171,13 @@ export class RestCatalogService implements CatalogService {
 
   async deleteProduct(sku: string): Promise<boolean> {
     return apiFetch<boolean>(`/v1/products/${sku}`, { method: "DELETE" });
+  }
+
+  async setSoldOut(sku: string, payload: SetSoldOutPayload): Promise<void> {
+    await apiFetch(`/v1/products/${sku}/sold-out`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   }
 
   async getTags(): Promise<ApiTag[]> {

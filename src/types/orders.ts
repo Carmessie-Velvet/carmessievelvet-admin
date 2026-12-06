@@ -150,7 +150,7 @@ export interface ApiOrder {
   subtotal: number;
   discountTotal: number;
   shippingTotal: number;
-  /** Código del método de envío elegido (catálogo en `/metodos-envio`). */
+  /** Código del método de envío elegido (catálogo en Ajustes · Envíos y guías). */
   shippingMethod: string;
   /** Snapshot de la descripción del método al momento de la compra. */
   shippingMethodDescription?: string;

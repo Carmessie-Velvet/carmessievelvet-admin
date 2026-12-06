@@ -70,3 +70,13 @@ export interface CreateAdminPayload {
   lastName: string;
   phoneNumber: string;
 }
+
+/** Lo que cada rol puede hacer, en una frase — se muestra al elegirlo en «Cambiar rol», «Dar un rol» y «Crear cuenta». */
+export const ROLE_HELP: Record<UserRole, string> = {
+  ADMIN: "Ve todo el panel.",
+  SALES: "Ve Órdenes, Devoluciones y Producción. Puede mover órdenes, generar guías y reembolsar.",
+  SUPPORT: "Solo Órdenes: consultar, reenviar el correo, dejar notas y descargar la guía. No cambia estados ni cancela.",
+  MARKETING: "Ve Productos y Promociones (cupones y descuentos).",
+  USER: "Le quita todos los roles del panel. Deja de poder entrar y queda como compradora de la tienda.",
+  SUPER_ADMIN: "Todo, y además puede cambiar correos y dar o quitar cualquier rol.",
+};

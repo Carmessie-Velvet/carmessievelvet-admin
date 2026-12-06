@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { useRouter } from "next/navigation";
 import { catalogService } from "@/services/catalog-service";
 import { ApiError } from "@/lib/api-client";
+import { hasNoStock } from "@/lib/product-view";
 
 export interface CatalogStats {
   totalProducts: number;
@@ -34,7 +35,8 @@ export function useCatalogStats(router: ReturnType<typeof useRouter>) {
         setCatalog({
           totalProducts: products.length,
           activeProducts: products.filter((p) => p.active).length,
-          outOfStock: products.filter((p) => p.active && p.totalStock === 0).length,
+          // Sin nada que vender: agotado a mano en todas sus tallas, o con inventario real en cero.
+          outOfStock: products.filter((p) => p.active && hasNoStock(p)).length,
           categories: categories.length,
         });
       })
