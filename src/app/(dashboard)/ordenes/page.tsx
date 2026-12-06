@@ -22,6 +22,7 @@ import { exportProductionReport } from "@/lib/export-production-report";
 import { dueInfo, matchesDueFilter, type DueFilter } from "@/lib/lead-time";
 import {
   compareByDue,
+  DUE_TEXT_CLASS,
   guideSummary,
   isExpress,
   itemVariantLabel,
@@ -107,7 +108,6 @@ const DUE_OPTIONS: { key: DueFilter; label: string }[] = [
 
 const PAGE_SIZES = [10, 25, 50];
 
-const DUE_TEXT_CLASS = { late: "text-chip-red-fg", soon: "text-chip-amber-fg", ok: "text-chip-neutral-fg" };
 
 /** Fecha en que se pagó la orden (o se hizo, si falta), como `YYYY-MM-DD` local — para el filtro por rango. */
 function paidDay(order: ApiOrder): string {
