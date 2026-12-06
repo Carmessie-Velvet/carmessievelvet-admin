@@ -160,12 +160,12 @@ const STATUS_GUIDE: { title: string; body: string }[] = [
 function StatusGuideCard() {
   const [open, setOpen] = useState(false);
   return (
-    <Card className="gap-0 px-5 py-4">
+    <Card className="gap-0 px-4 py-2 md:px-5">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-extrabold"
+        className="flex min-h-9 w-full items-center justify-between gap-3 text-left text-sm font-extrabold"
       >
         ¿Qué significa cada paso?
         <span className="text-lg leading-none text-muted-foreground">{open ? "−" : "+"}</span>
@@ -198,7 +198,7 @@ function SectionCard({
   className?: string;
 }) {
   return (
-    <Card className={cn("gap-4 px-5 py-5", className)}>
+    <Card className={cn("gap-3 px-4 py-4 md:px-5", className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-black">{title}</h2>
@@ -731,90 +731,108 @@ function OrderDetail({ orderId }: { orderId: string }) {
   const onDark = nextKind === "dark";
   const nextInput = cn("max-w-64", onDark && "border-white/30 bg-white text-foreground");
   const primaryBtn = cn(
-    "min-h-11 gap-1.5 font-extrabold",
+    "h-10 gap-1.5 px-4 font-extrabold md:h-9",
     onDark && "bg-white text-primary hover:bg-white/90"
   );
+  const renderItemVariant = (item: OrderItem) =>
+    item.selections && item.selections.length > 0 ? (
+      <div className="flex flex-col gap-0.5">
+        {item.selections.map((selection) => (
+          <span key={selection.id} className="text-xs whitespace-nowrap">
+            {selection.componentName}: {selection.size}
+            {selection.color ? ` (${selection.color})` : ""}
+          </span>
+        ))}
+      </div>
+    ) : (
+      itemVariantLabel(item)
+    );
+  const renderChangeSize = (item: OrderItem) =>
+    canOperate && item.madeToOrder && VARIANT_CHANGE_ELIGIBLE_STATUSES.includes(order.status) ? (
+      <Button type="button" variant="outline" size="xs" className="mt-1.5 flex" onClick={() => setVariantItem(item)}>
+        <Pencil className="size-3" />
+        Cambiar talla
+      </Button>
+    ) : null;
+  const navBtn =
+    "inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-line bg-card px-2 text-[13px] font-bold whitespace-nowrap hover:bg-muted disabled:cursor-default disabled:opacity-40 disabled:hover:bg-card";
   const manualFallback =
     canOperate && automated && Boolean(next) && (order.status === "PROCESSING" || order.status === "SHIPPED");
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
-      <Link
-        href="/ordenes"
-        className="inline-flex min-h-8 w-fit items-center gap-1 text-[13px] font-bold text-primary hover:underline"
-      >
-        <ArrowLeft className="size-4" />
-        Órdenes{neighbors.label !== "Órdenes" ? ` · ${neighbors.label}` : ""}
-      </Link>
+    <div className="mx-auto flex max-w-6xl flex-col gap-3.5 md:gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          href="/ordenes"
+          className="inline-flex h-8 min-w-0 items-center gap-1 text-[13px] font-bold text-primary hover:underline"
+        >
+          <ArrowLeft className="size-4 shrink-0" />
+          <span className="truncate">Órdenes{neighbors.label !== "Órdenes" ? ` · ${neighbors.label}` : ""}</span>
+        </Link>
+        {neighbors.position && (
+          <nav aria-label="Pedido anterior y siguiente" className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!neighbors.prev}
+              aria-label={neighbors.prev ? `Pedido anterior: ${neighbors.prev.folio}` : "No hay pedido anterior"}
+              onClick={() => goTo(neighbors.prev)}
+              className={navBtn}
+            >
+              <ChevronLeft className="size-4" />
+              <span className="hidden md:inline">{neighbors.prev ? neighbors.prev.folio : "Primero"}</span>
+            </button>
+            <span className="min-w-12 text-center text-xs font-semibold whitespace-nowrap text-muted-foreground">
+              {neighbors.position.index} de {neighbors.position.total}
+            </span>
+            <button
+              type="button"
+              disabled={!neighbors.next}
+              aria-label={neighbors.next ? `Pedido siguiente: ${neighbors.next.folio}` : "No hay pedido siguiente"}
+              onClick={() => goTo(neighbors.next)}
+              className={navBtn}
+            >
+              <span className="hidden md:inline">{neighbors.next ? neighbors.next.folio : "Último"}</span>
+              <ChevronRight className="size-4" />
+            </button>
+          </nav>
+        )}
+      </div>
 
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[26px] font-black tracking-[-0.02em] md:text-3xl">{order.orderNumber}</h1>
-            {order.orderNumber.startsWith("TMP-") && (
-              <span
-                className="text-xs font-semibold text-muted-foreground"
-                title="El folio oficial (CM-XXXXXX) se asigna cuando se confirma el pago — este es solo el folio temporal."
-              >
-                Folio pendiente de pago
-              </span>
-            )}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <h1 className="text-2xl font-black tracking-[-0.02em] md:text-3xl">{order.orderNumber}</h1>
             <StatusChip tone={automated ? "blue" : "neutral"}>{shipName}</StatusChip>
             {unpaid ? (
               <StatusChip tone="red">Pendiente de pago</StatusChip>
             ) : (
               <OrderStatusChip status={order.status} />
             )}
+          </div>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
             {due && (
-              <span className={cn("text-[13px] font-bold", dueClass)}>
+              <span className={cn("font-bold", dueClass)}>
                 {due.label} · {due.dateLabel}
               </span>
             )}
-          </div>
-          <p className="mt-1.5 text-[13px] text-muted-foreground">
-            Creada el {formatWhen(order.createdAt)}
+            <span>Creada el {formatWhen(order.createdAt)}</span>
+            {order.orderNumber.startsWith("TMP-") && (
+              <span title="El folio oficial (CM-XXXXXX) se asigna cuando se confirma el pago — este es solo el folio temporal.">
+                · Folio pendiente de pago
+              </span>
+            )}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={`/ordenes/${order.id}/imprimir`}
-            target="_blank"
-            rel="noopener"
-            className={cn(buttonVariants({ variant: "outline" }), "min-h-11 gap-1.5")}
-          >
-            <Printer className="size-4" />
-            Imprimir resumen
-          </Link>
-          {neighbors.position && (
-            <nav aria-label="Pedido anterior y siguiente" className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!neighbors.prev}
-                aria-label={neighbors.prev ? `Pedido anterior: ${neighbors.prev.folio}` : "No hay pedido anterior"}
-                onClick={() => goTo(neighbors.prev)}
-                className="flex min-h-11 items-center gap-1.5 rounded-[10px] bg-primary px-3 text-[13px] font-extrabold whitespace-nowrap text-primary-foreground disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground"
-              >
-                <ChevronLeft className="size-4" />
-                {neighbors.prev ? neighbors.prev.folio : "Primero"}
-              </button>
-              <span className="text-xs font-semibold whitespace-nowrap text-muted-foreground">
-                {neighbors.position.index} de {neighbors.position.total}
-              </span>
-              <button
-                type="button"
-                disabled={!neighbors.next}
-                aria-label={neighbors.next ? `Pedido siguiente: ${neighbors.next.folio}` : "No hay pedido siguiente"}
-                onClick={() => goTo(neighbors.next)}
-                className="flex min-h-11 items-center gap-1.5 rounded-[10px] bg-primary px-3 text-[13px] font-extrabold whitespace-nowrap text-primary-foreground disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground"
-              >
-                {neighbors.next ? neighbors.next.folio : "Último"}
-                <ChevronRight className="size-4" />
-              </button>
-            </nav>
-          )}
-        </div>
+        <Link
+          href={`/ordenes/${order.id}/imprimir`}
+          target="_blank"
+          rel="noopener"
+          aria-label="Imprimir resumen"
+          className={cn(buttonVariants({ variant: "outline" }), "h-9 shrink-0 gap-1.5 px-2.5 md:h-8")}
+        >
+          <Printer className="size-4" />
+          <span className="hidden md:inline">Imprimir resumen</span>
+        </Link>
       </header>
 
       {!canOperate && (
@@ -837,10 +855,10 @@ function OrderDetail({ orderId }: { orderId: string }) {
         </div>
       ))}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_340px] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid grid-cols-1 gap-3.5 md:gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-3.5 md:gap-4">
           {stepIndex >= 0 && (
-            <Card className="px-5 py-4">
+            <Card className="px-4 py-3 md:px-5">
               <OrderProgress stepIndex={stepIndex} express={automated} />
             </Card>
           )}
@@ -849,15 +867,15 @@ function OrderDetail({ orderId }: { orderId: string }) {
           <section
             aria-label="Siguiente paso"
             className={cn(
-              "flex flex-col gap-3 rounded-2xl border px-5 py-5",
+              "flex flex-col gap-2.5 rounded-2xl border px-4 py-4 md:px-5",
               nextKind === "dark" && "border-primary bg-primary text-primary-foreground",
               nextKind === "alert" && "border-chip-red-fg/20 bg-chip-red text-chip-red-fg",
               nextKind === "light" && "border-border bg-card"
             )}
           >
-            <p className="text-xs font-extrabold tracking-wide uppercase opacity-80">{nextKicker}</p>
-            <h2 className="text-xl font-black tracking-tight">{nextTitle}</h2>
-            {nextBody && <p className="max-w-prose text-sm opacity-90">{nextBody}</p>}
+            <p className="text-[11px] font-extrabold tracking-wide uppercase opacity-80">{nextKicker}</p>
+            <h2 className="text-lg leading-snug font-black tracking-tight md:text-xl">{nextTitle}</h2>
+            {nextBody && <p className="max-w-prose text-[13px] leading-relaxed opacity-90 md:text-sm">{nextBody}</p>}
 
             {showQuoteTools && (
               <div className="flex flex-col gap-3">
@@ -870,7 +888,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                       setSelectedQuote(null);
                     }}
                   >
-                    <SelectTrigger className="h-11 w-full bg-white text-foreground sm:w-96">
+                    <SelectTrigger className="h-10 w-full bg-white text-foreground sm:w-96 md:h-9">
                       <SelectValue placeholder="Selecciona un paquete">
                         {(id: string) => {
                           const pkg = packages?.find((p) => p.id === id);
@@ -889,7 +907,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 gap-1.5 border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
+                    className="h-9 md:h-8 gap-1.5 border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
                     disabled={quotesLoading || !packages}
                     onClick={fetchQuotes}
                   >
@@ -914,7 +932,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                           type="button"
                           onClick={() => setSelectedQuote(quote)}
                           className={cn(
-                            "flex min-h-13 items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-left text-sm transition-colors",
+                            "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-left text-sm transition-colors",
                             isSelected
                               ? "border-2 border-white bg-white text-primary"
                               : "border-white/40 bg-transparent hover:bg-white/10"
@@ -997,14 +1015,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     onChange={(e) => setTrackingNumber(e.target.value)}
                     placeholder="Número de rastreo (opcional)"
                     aria-label="Número de rastreo"
-                    className={cn(nextInput, "h-11")}
+                    className={cn(nextInput, "h-10 md:h-9")}
                   />
                   <Input
                     value={carrier}
                     onChange={(e) => setCarrier(e.target.value)}
                     placeholder="Paquetería (ej. Correos de México)"
                     aria-label="Paquetería"
-                    className={cn(nextInput, "h-11")}
+                    className={cn(nextInput, "h-10 md:h-9")}
                   />
                 </div>
                 <Button type="button" className={cn(primaryBtn, "w-fit")} disabled={busy} onClick={advanceStatus}>
@@ -1018,7 +1036,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11 w-fit"
+                className="h-9 md:h-8 w-fit"
                 disabled={busy}
                 onClick={advanceStatus}
               >
@@ -1028,11 +1046,13 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
             {/* Express: respaldo manual si algo falla con Enviatodo/Estafeta */}
             {manualFallback && next && (
-              <details className="rounded-xl border border-dashed border-current/40 px-3.5 py-2.5">
-                <summary className="min-h-8 cursor-pointer text-[13px] font-bold">
-                  Solo si algo falla con Enviatodo o Estafeta (pide confirmación)
+              <details className="group text-[13px]">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold opacity-80 hover:opacity-100 [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+                  Solo si algo falla con Enviatodo o Estafeta
                 </summary>
-                <div className="mt-3 flex flex-col gap-3">
+                <div className="mt-2 flex flex-col gap-3 border-t border-current/20 pt-3">
+                  <p className="opacity-80">Pide confirmación antes de cambiar el estado a mano.</p>
                   {next === "SHIPPED" && (
                     <div className="flex flex-wrap gap-3">
                       <Input
@@ -1040,14 +1060,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
                         onChange={(e) => setTrackingNumber(e.target.value)}
                         placeholder="Número de rastreo (opcional)"
                         aria-label="Número de rastreo"
-                        className={cn(nextInput, "h-11")}
+                        className={cn(nextInput, "h-10 md:h-9")}
                       />
                       <Input
                         value={carrier}
                         onChange={(e) => setCarrier(e.target.value)}
                         placeholder="Paquetería (opcional)"
                         aria-label="Paquetería"
-                        className={cn(nextInput, "h-11")}
+                        className={cn(nextInput, "h-10 md:h-9")}
                       />
                     </div>
                   )}
@@ -1055,7 +1075,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     type="button"
                     variant="outline"
                     className={cn(
-                      "min-h-11 w-fit",
+                      "h-9 md:h-8 w-fit",
                       onDark && "border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
                     )}
                     disabled={busy}
@@ -1073,7 +1093,37 @@ function OrderDetail({ orderId }: { orderId: string }) {
             title="Artículos"
             subtitle={order.couponCode ? `Cupón aplicado: ${order.couponCode}` : "Sin cupón aplicado."}
           >
-            <div className="overflow-x-auto rounded-xl border border-border">
+            <ul className="flex flex-col divide-y divide-border rounded-xl border border-border md:hidden">
+              {order.items.map((item) => (
+                <li key={item.id} className="flex gap-3 p-3">
+                  <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+                    {item.productImage && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.productImage} alt={item.productName} className="h-full w-full object-cover" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="leading-snug font-bold">
+                      {item.productName}
+                      {item.madeToOrder && (
+                        <StatusChip tone="plum" className="ml-2 px-2 py-0 align-middle text-[11px]">
+                          Sobre pedido
+                        </StatusChip>
+                      )}
+                    </p>
+                    <div className="mt-0.5 text-xs text-muted-foreground">{renderItemVariant(item)}</div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-3 text-[13px]">
+                      <span className="text-muted-foreground">
+                        {item.quantity} × {formatCurrency(item.unitFinalPrice)}
+                      </span>
+                      <span className="font-bold">{formatCurrency(item.lineTotal)}</span>
+                    </div>
+                    {renderChangeSize(item)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -1112,32 +1162,8 @@ function OrderDetail({ orderId }: { orderId: string }) {
                         )}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {item.selections && item.selections.length > 0 ? (
-                          <div className="flex flex-col gap-0.5">
-                            {item.selections.map((selection) => (
-                              <span key={selection.id} className="text-xs whitespace-nowrap">
-                                {selection.componentName}: {selection.size}
-                                {selection.color ? ` (${selection.color})` : ""}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          itemVariantLabel(item)
-                        )}
-                        {canOperate &&
-                          item.madeToOrder &&
-                          VARIANT_CHANGE_ELIGIBLE_STATUSES.includes(order.status) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              className="mt-1.5 flex"
-                              onClick={() => setVariantItem(item)}
-                            >
-                              <Pencil className="size-3" />
-                              Cambiar talla
-                            </Button>
-                          )}
+                        {renderItemVariant(item)}
+                        {renderChangeSize(item)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{item.quantity}</TableCell>
                       <TableCell>{formatCurrency(item.unitFinalPrice)}</TableCell>
@@ -1178,11 +1204,11 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
               {order.returnRequest.status === "PENDING" ? (
                 <div className="flex flex-wrap gap-3">
-                  <Button type="button" className="min-h-11 gap-1.5" onClick={() => setApproveReturnDialogOpen(true)} disabled={busy}>
+                  <Button type="button" className="h-9 md:h-8 gap-1.5" onClick={() => setApproveReturnDialogOpen(true)} disabled={busy}>
                     <Undo2 className="size-4" />
                     Aprobar y reembolsar
                   </Button>
-                  <Button type="button" variant="outline" className="min-h-11" onClick={handleRejectReturn} disabled={busy}>
+                  <Button type="button" variant="outline" className="h-9 md:h-8" onClick={handleRejectReturn} disabled={busy}>
                     Rechazar (la clienta recibe el motivo)
                   </Button>
                 </div>
@@ -1258,7 +1284,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-11 w-fit gap-1.5"
+                  className="h-9 md:h-8 w-fit gap-1.5"
                   disabled={labelBusy}
                   onClick={downloadLabel}
                 >
@@ -1287,7 +1313,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 w-fit gap-1.5"
+                    className="h-9 md:h-8 w-fit gap-1.5"
                     onClick={() => setTrackingDialogOpen(true)}
                   >
                     <Pencil className="size-4" />
@@ -1329,27 +1355,29 @@ function OrderDetail({ orderId }: { orderId: string }) {
               onChange={(e) => setAdminNotesDraft(e.target.value)}
               placeholder="Sin notas todavía..."
               aria-label="Nota interna"
-              rows={4}
+              rows={3}
             />
-            <div className="flex items-center justify-end gap-3">
+            {notesDirty && (
+            <div className="flex items-center justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11"
-                disabled={savingNotes || !notesDirty}
+                className="h-9 md:h-8"
+                disabled={savingNotes}
                 onClick={() => setAdminNotesDraft(order.adminNotes ?? "")}
               >
                 Descartar
               </Button>
               <Button
                 type="button"
-                className="min-h-11"
-                disabled={savingNotes || !notesDirty}
+                className="h-9 md:h-8"
+                disabled={savingNotes}
                 onClick={() => void handleSaveAdminNotes()}
               >
                 {savingNotes ? "Guardando..." : "Guardar nota"}
               </Button>
             </div>
+            )}
           </SectionCard>
 
           {/* Todo lo que ha pasado */}
@@ -1386,7 +1414,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 justify-start gap-1.5"
+                    className="h-9 md:h-8 justify-start gap-1.5"
                     disabled={resending}
                     onClick={handleResendEmail}
                   >
@@ -1399,7 +1427,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-11 justify-start gap-1.5"
+                    className="h-9 md:h-8 justify-start gap-1.5"
                     onClick={() => setEmailDialogOpen(true)}
                   >
                     <Mail className="size-4" />
@@ -1430,7 +1458,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 <p className="text-muted-foreground">Referencia: {order.shippingAddress.reference}</p>
               )}
             </div>
-            <Button type="button" variant="outline" className="min-h-11 w-fit gap-1.5" onClick={copyAddress}>
+            <Button type="button" variant="outline" className="h-9 md:h-8 w-fit gap-1.5" onClick={copyAddress}>
               <Copy className="size-4" />
               Copiar dirección
             </Button>
@@ -1491,7 +1519,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                className="h-9 md:h-8 border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
                 disabled={busy}
                 onClick={() => setCancelDialogOpen(true)}
               >
@@ -1514,13 +1542,13 @@ function OrderDetail({ orderId }: { orderId: string }) {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setPendingNav(null)}>
+            <Button type="button" variant="outline" className="h-9 md:h-8" onClick={() => setPendingNav(null)}>
               Quedarme
             </Button>
             <Button
               type="button"
               variant="outline"
-              className="min-h-11"
+              className="h-9 md:h-8"
               onClick={() => {
                 const target = pendingNav;
                 setPendingNav(null);
@@ -1529,7 +1557,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
             >
               Pasar sin guardar
             </Button>
-            <Button type="button" className="min-h-11" disabled={savingNotes} onClick={saveAndGo}>
+            <Button type="button" className="h-9 md:h-8" disabled={savingNotes} onClick={saveAndGo}>
               {savingNotes ? "Guardando..." : "Guardar y pasar"}
             </Button>
           </DialogFooter>

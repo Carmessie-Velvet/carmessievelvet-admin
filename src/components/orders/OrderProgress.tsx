@@ -24,14 +24,14 @@ export function OrderProgress({
     (s) => express || s.k < 3 || stepIndex === 3
   );
   return (
-    <ol className="grid gap-3" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+    <ol className="grid gap-2 md:gap-3" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
       {steps.map((s) => (
-        <li key={s.name} className="flex flex-col gap-1.5" aria-current={s.k === stepIndex ? "step" : undefined}>
+        <li key={s.name} className="flex flex-col gap-1" aria-current={s.k === stepIndex ? "step" : undefined}>
           <span
-            className={cn("block h-2 rounded-full", s.k <= stepIndex ? "bg-primary" : "bg-line/50")}
+            className={cn("block h-1.5 rounded-full md:h-2", s.k <= stepIndex ? "bg-primary" : "bg-line/50")}
             aria-hidden
           />
-          <span className={cn("text-sm", s.k <= stepIndex ? "font-extrabold" : "font-medium text-muted-foreground")}>
+          <span className={cn("text-[13px] whitespace-nowrap md:text-sm", s.k <= stepIndex ? "font-extrabold" : "font-medium text-muted-foreground")}>
             {s.name}
           </span>
           <span className="hidden text-xs text-muted-foreground sm:block">{s.how}</span>

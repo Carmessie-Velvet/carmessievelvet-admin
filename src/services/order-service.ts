@@ -57,7 +57,7 @@ export interface OrderService {
   downloadShipmentLabel(id: string): Promise<Blob>;
   /** Detalle admin de la guía activa (costo real y paquetería elegida) — más ancho que `ApiOrder.shipment`, que es lo que ve el comprador. */
   getAdminShipment(id: string): Promise<ApiAdminOrderShipment>;
-  /** Órdenes con una solicitud de devolución en el estatus dado — típicamente `PENDING`, sin resolver. */
+  /** Todas las órdenes con una solicitud de devolución en el estatus dado — típicamente `PENDING`, sin resolver. Sin el motivo ni la fecha: eso solo viene en `getOrder`. */
   getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]>;
   /** Cuántas órdenes tienen una solicitud en ese estatus — una sola llamada ligera (`limit=1`), para el aviso del menú. */
   countReturnRequests(status: ReturnRequestStatus): Promise<number>;
@@ -203,10 +203,22 @@ export class RestOrderService implements OrderService {
   }
 
   async getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]> {
-    const result = await apiFetch<PaginatedResult<ApiOrder>>(
-      `/v1/orders?returnRequestStatus=${status}&limit=100`
+    // Todas las páginas (antes solo la primera, de 100): el historial de
+    // devoluciones resueltas puede pasar de eso con el tiempo.
+    const PAGE_LIMIT = 100;
+    const first = await apiFetch<PaginatedResult<ApiOrder>>(
+      `/v1/orders?returnRequestStatus=${status}&limit=${PAGE_LIMIT}&page=1`
     );
-    return result.items;
+    if (first.totalPages <= 1) return first.items;
+
+    const restPages = await Promise.all(
+      Array.from({ length: first.totalPages - 1 }, (_, i) =>
+        apiFetch<PaginatedResult<ApiOrder>>(
+          `/v1/orders?returnRequestStatus=${status}&limit=${PAGE_LIMIT}&page=${i + 2}`
+        )
+      )
+    );
+    return [...first.items, ...restPages.flatMap((page) => page.items)];
   }
 
   async rejectReturnRequest(id: string, reason: string): Promise<ApiOrder> {

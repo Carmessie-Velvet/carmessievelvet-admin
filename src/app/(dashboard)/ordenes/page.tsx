@@ -86,16 +86,16 @@ const VIEWS: ViewDef[] = [
   { key: "unpaid", label: "Sin pagar", test: (o) => o.status === "PENDING" },
   {
     key: "off",
-    label: "Canceladas y reembolsadas",
+    label: "Canceladas",
     test: (o) => o.status === "CANCELLED" || o.status === "REFUNDED" || o.status === "PARTIALLY_REFUNDED",
   },
   { key: "all", label: "Todas", test: () => true },
 ];
 
-const SHIP_OPTIONS: { key: "all" | "ex" | "std"; label: string; sub: string }[] = [
-  { key: "all", label: "Todos los envíos", sub: "Express y Estándar" },
-  { key: "ex", label: "Express · Estafeta", sub: "La guía se genera aquí" },
-  { key: "std", label: "Estándar · Correos", sub: "Tú la marcas hasta Enviada" },
+const SHIP_OPTIONS: { key: "all" | "ex" | "std"; label: string; short: string; sub: string }[] = [
+  { key: "all", label: "Todos los envíos", short: "Todos", sub: "Express y Estándar" },
+  { key: "ex", label: "Express · Estafeta", short: "Express", sub: "La guía se genera aquí" },
+  { key: "std", label: "Estándar · Correos", short: "Estándar", sub: "Tú la marcas hasta Enviada" },
 ];
 
 const DUE_OPTIONS: { key: DueFilter; label: string }[] = [
@@ -300,6 +300,8 @@ export default function OrdersPage() {
     (couponFilter !== "any" ? 1 : 0) +
     (customerFilter !== "any" ? 1 : 0);
 
+  const advancedFilters = activeFilters - (dueFilter !== "any" ? 1 : 0) - (productFilter !== "ALL" ? 1 : 0) - (sizeFilter !== "ALL" ? 1 : 0);
+
   function resetPaging() {
     setPage(1);
     setSelected(new Set());
@@ -424,36 +426,70 @@ export default function OrdersPage() {
     );
   }
 
+  const primarySelects = (
+    <>
+      <FilterSelect
+        value={dueFilter}
+        onChange={(v) => {
+          setDueFilter(v as DueFilter);
+          resetPaging();
+        }}
+        options={DUE_OPTIONS.map((d) => ({ value: d.key, label: d.label }))}
+        width="w-full md:w-48"
+      />
+      <FilterSelect
+        value={productFilter}
+        onChange={(v) => {
+          setProductFilter(v);
+          resetPaging();
+        }}
+        options={[{ value: "ALL", label: "Producto: todos" }, ...productOptions.map((p) => ({ value: p, label: p }))]}
+        width="w-full md:w-52"
+        className="max-md:order-last max-md:col-span-2"
+      />
+      <FilterSelect
+        value={sizeFilter}
+        onChange={(v) => {
+          setSizeFilter(v);
+          resetPaging();
+        }}
+        options={[{ value: "ALL", label: "Talla: todas" }, ...sizeOptions.map((s) => ({ value: s, label: s }))]}
+        width="w-full md:w-36"
+      />
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3.5 md:gap-4">
       <PageHeader
         title="Órdenes"
         subtitle={`${stats.total} ${stats.total === 1 ? "orden" : "órdenes"} en total`}
         actions={
           canOperate ? (
-            <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={() => setExportOpen(true)}>
+            <Button type="button" variant="outline" className="h-9 gap-1.5 md:h-8" onClick={() => setExportOpen(true)}>
               <Download className="size-4" />
-              Exportar producción (Excel)
+              <span className="md:hidden">Exportar</span>
+              <span className="hidden md:inline">Exportar producción (Excel)</span>
             </Button>
           ) : undefined
         }
       />
 
-      <div className="hidden grid-cols-4 gap-3 md:grid">
+      <Card className="hidden grid-cols-4 divide-x divide-border py-0 md:grid">
         {[
           { label: "Total", value: String(stats.total) },
           { label: "Pagadas", value: String(stats.paid) },
           { label: "Canceladas o reembolsadas", value: String(stats.off) },
           { label: "Reembolsado", value: formatCurrency(stats.refunded) },
-        ].map((s) => (
-          <Card key={s.label} className="gap-1 px-4 py-3.5">
-            <p className="text-xs font-semibold text-muted-foreground">{s.label}</p>
-            <p className="text-2xl font-black tracking-tight">{s.value}</p>
-          </Card>
+        ].map((st) => (
+          <div key={st.label} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
+            <p className="text-xs font-semibold text-muted-foreground">{st.label}</p>
+            <p className="text-lg font-black tracking-tight">{st.value}</p>
+          </div>
         ))}
-      </div>
+      </Card>
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:gap-2 md:overflow-visible md:px-0">
         {VIEWS.filter((v) => v.key !== "returns" || canOperate).map((v) => {
           const on = view === v.key;
           return (
@@ -465,7 +501,7 @@ export default function OrdersPage() {
                 resetPaging();
               }}
               className={cn(
-                "min-h-11 shrink-0 rounded-full border px-4 text-[13px] font-bold transition-colors",
+                "h-9 shrink-0 rounded-full border px-3 text-[13px] font-bold transition-colors md:h-8",
                 on
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-line bg-card hover:bg-muted"
@@ -477,31 +513,36 @@ export default function OrdersPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-3 gap-2 md:gap-3">
-        {SHIP_OPTIONS.map((s) => {
-          const on = shipFilter === s.key;
-          return (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => {
-                setShipFilter(s.key);
-                resetPaging();
-              }}
-              className={cn(
-                "flex min-h-11 flex-col items-start gap-0.5 rounded-[14px] border-2 bg-card px-3 py-2.5 text-left transition-colors md:px-4 md:py-3",
-                on ? "border-primary" : "border-border hover:border-line"
-              )}
-            >
-              <span className="text-[13px] leading-tight font-extrabold md:text-sm">{s.label}</span>
-              <span className="hidden text-xs text-muted-foreground md:block">{s.sub}</span>
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className="grid w-full grid-cols-3 gap-1 rounded-xl bg-muted p-1 md:inline-flex md:w-auto">
+          {SHIP_OPTIONS.map((s) => {
+            const on = shipFilter === s.key;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => {
+                  setShipFilter(s.key);
+                  resetPaging();
+                }}
+                className={cn(
+                  "flex h-8 items-center justify-center rounded-lg px-3 text-[13px] font-extrabold whitespace-nowrap transition-colors md:px-4",
+                  on ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span className="md:hidden">{s.short}</span>
+                <span className="hidden md:inline">{s.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="hidden text-xs text-muted-foreground md:block">
+          {SHIP_OPTIONS.find((o) => o.key === shipFilter)?.sub}
+        </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-60 flex-1">
+      <div className="flex items-center gap-2 md:flex-wrap">
+        <div className="relative min-w-0 flex-1 md:min-w-60">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
@@ -509,52 +550,38 @@ export default function OrdersPage() {
               setQuery(e.target.value);
               resetPaging();
             }}
-            placeholder="Buscar por folio, clienta, correo o guía"
-            className="h-11 pl-9"
+            placeholder="Folio, clienta, correo o guía"
+            className="h-10 pl-9 md:h-9"
           />
         </div>
-        <FilterSelect
-          value={dueFilter}
-          onChange={(v) => {
-            setDueFilter(v as DueFilter);
-            resetPaging();
-          }}
-          options={DUE_OPTIONS.map((d) => ({ value: d.key, label: d.label }))}
-          width="w-52"
-        />
-        <FilterSelect
-          value={productFilter}
-          onChange={(v) => {
-            setProductFilter(v);
-            resetPaging();
-          }}
-          options={[{ value: "ALL", label: "Producto: todos" }, ...productOptions.map((p) => ({ value: p, label: p }))]}
-          width="w-56"
-        />
-        <FilterSelect
-          value={sizeFilter}
-          onChange={(v) => {
-            setSizeFilter(v);
-            resetPaging();
-          }}
-          options={[{ value: "ALL", label: "Talla: todas" }, ...sizeOptions.map((s) => ({ value: s, label: s }))]}
-          width="w-40"
-        />
+        <div className="hidden items-center gap-2 md:flex">{primarySelects}</div>
         <Button
           type="button"
           variant="outline"
-          className="min-h-11 gap-1.5"
+          className="h-10 shrink-0 gap-1.5 px-3 md:h-9"
           aria-expanded={showMore}
           onClick={() => setShowMore((v) => !v)}
         >
           <SlidersHorizontal className="size-4" />
-          Más filtros{activeFilters > 0 ? ` · ${activeFilters}` : ""}
+          <span className="md:hidden">Filtros</span>
+          <span className="hidden md:inline">Más filtros</span>
+          {activeFilters > 0 && (
+            <span className="rounded-full bg-primary px-1.5 text-[11px] leading-5 font-extrabold text-primary-foreground md:hidden">
+              {activeFilters}
+            </span>
+          )}
+          {advancedFilters > 0 && (
+            <span className="hidden rounded-full bg-primary px-1.5 text-[11px] leading-5 font-extrabold text-primary-foreground md:inline">
+              {advancedFilters}
+            </span>
+          )}
         </Button>
       </div>
 
       {showMore && (
-        <Card className="gap-4 px-4 py-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="gap-3 px-4 py-3.5">
+          <div className="grid grid-cols-2 gap-2 md:hidden">{primarySelects}</div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
               Pagada desde
               <Input
@@ -565,7 +592,7 @@ export default function OrdersPage() {
                   setPaidFrom(e.target.value);
                   resetPaging();
                 }}
-                className="h-11"
+                className="h-10 md:h-9"
               />
             </label>
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -578,10 +605,10 @@ export default function OrdersPage() {
                   setPaidTo(e.target.value);
                   resetPaging();
                 }}
-                className="h-11"
+                className="h-10 md:h-9"
               />
             </label>
-            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+            <div className="col-span-2 flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground sm:col-span-1">
               Estado de la República
               <FilterSelect
                 value={stateFilter}
@@ -637,12 +664,12 @@ export default function OrdersPage() {
       )}
 
       {selected.size > 0 && (
-        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-chip-plum px-4 py-3 shadow-sm">
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-chip-plum px-3.5 py-2.5 shadow-sm">
           <span className="mr-auto text-sm font-bold text-chip-plum-fg">
             {selected.size} {selected.size === 1 ? "orden seleccionada" : "órdenes seleccionadas"}
           </span>
           {canOperate && bulkProcessing.length > 0 && (
-            <Button type="button" className="min-h-11" disabled={bulkBusy} onClick={handleBulkProcessing}>
+            <Button type="button" className="h-9 md:h-8" disabled={bulkBusy} onClick={handleBulkProcessing}>
               {bulkBusy && <Loader2 className="size-4 animate-spin" />}
               Marcar En proceso ({bulkProcessing.length} Estándar)
             </Button>
@@ -651,18 +678,18 @@ export default function OrdersPage() {
             href={printHref}
             target="_blank"
             rel="noopener"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-semibold hover:bg-muted"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-semibold hover:bg-muted md:h-8"
           >
             <Printer className="size-4" />
             Imprimir resúmenes
           </Link>
           {canOperate && (
-            <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={handleExportSelection}>
+            <Button type="button" variant="outline" className="h-9 gap-1.5 md:h-8" onClick={handleExportSelection}>
               <Download className="size-4" />
               Exportar selección
             </Button>
           )}
-          <Button type="button" variant="ghost" className="min-h-11" onClick={() => setSelected(new Set())}>
+          <Button type="button" variant="ghost" className="h-9 md:h-8" onClick={() => setSelected(new Set())}>
             Quitar selección
           </Button>
         </div>
@@ -775,7 +802,7 @@ export default function OrdersPage() {
                 const first = order.items[0];
                 const isSel = selected.has(order.id);
                 return (
-                  <li key={order.id} className={cn("flex gap-3 px-4 py-3.5", isSel && "bg-chip-plum/50")}>
+                  <li key={order.id} className={cn("flex gap-3 px-4 py-3", isSel && "bg-chip-plum/50")}>
                     <Checkbox
                       className="mt-1 size-5"
                       aria-label={`Seleccionar ${order.orderNumber}`}
@@ -787,27 +814,30 @@ export default function OrdersPage() {
                         <span className="font-extrabold">{order.orderNumber}</span>
                         <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2.5">
                         <Thumb src={first?.productImage} alt={first?.productName ?? ""} />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
-                          {first && (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {itemVariantLabel(first)} · {first.quantity}
-                            </p>
-                          )}
-                          <p className="truncate text-xs text-muted-foreground">{order.shippingAddress.fullName}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {first ? `${itemVariantLabel(first)} · ${first.quantity} · ` : ""}
+                            {order.shippingAddress.fullName}
+                          </p>
                         </div>
+                        <span className="shrink-0 text-sm font-bold">{formatCurrency(order.total)}</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span
+                          className={cn(
+                            "text-xs font-bold",
+                            isExpress(order) ? "text-chip-blue-fg" : "text-muted-foreground"
+                          )}
+                        >
                           {shippingKindLabel(order)}
-                        </StatusChip>
+                        </span>
                         {due && <span className={cn("text-[13px] font-bold", DUE_TEXT_CLASS[due.tone])}>{due.label}</span>}
                         {canOperate && next.action && (
-                          <span className="text-[13px] font-bold text-primary">{next.action}</span>
+                          <span className="ml-auto text-[13px] font-bold text-primary">{next.action}</span>
                         )}
-                        <span className="ml-auto text-sm font-bold">{formatCurrency(order.total)}</span>
                       </div>
                     </button>
                   </li>
@@ -832,7 +862,7 @@ export default function OrdersPage() {
                 resetPaging();
               }}
             >
-              <SelectTrigger className="h-11 w-36">
+              <SelectTrigger className="h-9 w-36 md:h-8">
                 <SelectValue>{(v: string) => `${v} por página`}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -846,7 +876,7 @@ export default function OrdersPage() {
             <Button
               type="button"
               variant="outline"
-              className="min-h-11 gap-1"
+              className="h-9 gap-1 md:h-8"
               disabled={currentPage <= 1}
               onClick={() => setPage(currentPage - 1)}
             >
@@ -856,7 +886,7 @@ export default function OrdersPage() {
             <Button
               type="button"
               variant="outline"
-              className="min-h-11 gap-1"
+              className="h-9 gap-1 md:h-8"
               disabled={currentPage >= totalPages}
               onClick={() => setPage(currentPage + 1)}
             >
@@ -867,7 +897,7 @@ export default function OrdersPage() {
         </div>
       )}
 
-      <p className="text-xs text-muted-foreground">
+      <p className="hidden text-xs text-muted-foreground md:block">
         Al abrir una orden puedes pasar a la anterior o a la siguiente de esta misma lista, con el filtro que tengas
         puesto.
       </p>
@@ -881,7 +911,7 @@ export default function OrdersPage() {
 
 function Thumb({ src, alt }: { src?: string; alt: string }) {
   return (
-    <div className="size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+    <div className="size-10 shrink-0 overflow-hidden rounded-lg bg-muted md:size-11">
       {src && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt={alt} className="h-full w-full object-cover" />
@@ -895,15 +925,17 @@ function FilterSelect({
   onChange,
   options,
   width,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
   width: string;
+  className?: string;
 }) {
   return (
     <Select value={value} onValueChange={(v) => onChange(v ?? options[0]?.value ?? "")}>
-      <SelectTrigger className={cn("h-11", width)}>
+      <SelectTrigger className={cn("h-10 md:h-9", width, className)}>
         <SelectValue>{(v: string) => options.find((o) => o.value === v)?.label ?? ""}</SelectValue>
       </SelectTrigger>
       <SelectContent>
