@@ -70,23 +70,38 @@ export function ProductPreviewAside({
     <Card className="gap-3 px-4 py-3.5">
       <h3 className="text-sm leading-snug font-black">Así se verá en la tienda</h3>
 
-      <div className="flex gap-3">
-        <div className="aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-          {coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={coverUrl} alt="Portada del producto" className="size-full object-cover" />
-          ) : (
-            <span className="flex size-full items-center justify-center px-2 text-center text-[11px] text-muted-foreground">
-              Sin foto
-            </span>
-          )}
+      {/* La tarjeta en miniatura: misma proporción (4/5), recorte centrado y mismo
+          orden que en la tienda — foto arriba, nombre a la izquierda y precio a la derecha.
+          Las tallas van debajo, a todo el ancho, porque con colores son muchas. */}
+      <div className="flex flex-col gap-3">
+        <div className="mx-auto w-44">
+          <div className="aspect-[4/5] overflow-hidden bg-muted">
+            {coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={coverUrl} alt="Portada del producto" className="size-full object-cover" />
+            ) : (
+              <span className="flex size-full items-center justify-center px-2 text-center text-[11px] text-muted-foreground">
+                Sin foto
+              </span>
+            )}
+          </div>
+          <div className="flex items-baseline justify-between gap-2 px-0.5 pt-2">
+            <p
+              className={cn(
+                "min-w-0 text-xs leading-tight font-semibold tracking-[0.05em] break-words uppercase",
+                !name.trim() && "text-muted-foreground"
+              )}
+            >
+              {name.trim() || "Nombre del artículo"}
+            </p>
+            <p className="shrink-0 text-[13px] font-extrabold">
+              {Number(price) > 0 ? formatCurrency(Number(price)) : "$—"}
+            </p>
+          </div>
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <p className={cn("text-sm leading-snug font-bold break-words", !name.trim() && "text-muted-foreground")}>
-            {name.trim() || "Nombre del artículo"}
-          </p>
-          <p className="text-[13px] font-semibold">{Number(price) > 0 ? formatCurrency(Number(price)) : "$—"}</p>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <p className="text-[11px] font-semibold text-muted-foreground">Tallas</p>
           {isSet ? (
             <div className="flex flex-col gap-1.5">
               {components.length === 0 && (
