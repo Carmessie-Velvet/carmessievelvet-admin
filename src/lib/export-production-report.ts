@@ -123,10 +123,17 @@ export async function exportProductionReport(
   range: ProductionReportRange
 ): Promise<number> {
   const inRange = orders.filter((order) => {
-    const createdAt = new Date(order.createdAt);
+    // La fecha que cuenta es cuándo el pedido quedó listo para producirse:
+    // `paidAt` — en un pedido por transferencia es el día que se aprobó el
+    // anticipo, que puede ser días después de crearlo (un Stripe se paga al
+    // crearse, así que ahí coincide con `createdAt`). Con `createdAt`, un
+    // apartado creado el lunes y aprobado el jueves no salía en el reporte
+    // del jueves ni en el de la semana siguiente. `createdAt` queda de
+    // respaldo para una orden vieja sin `paidAt`.
+    const producibleAt = new Date(order.paidAt ?? order.createdAt);
     return (
-      createdAt >= range.from &&
-      createdAt <= range.to &&
+      producibleAt >= range.from &&
+      producibleAt <= range.to &&
       !EXCLUDED_STATUSES.includes(order.status)
     );
   });
@@ -174,7 +181,7 @@ export async function exportProductionReport(
     { header: "Talla", key: "size", width: 10 },
     { header: "Color", key: "color", width: 14 },
     { header: "Cantidad", key: "quantity", width: 12 },
-    { header: "Fecha", key: "date", width: 14 },
+    { header: "Fecha de pago", key: "date", width: 16 },
   ];
   detailSheet.getRow(1).font = { bold: true };
   for (const order of inRange) {
@@ -189,7 +196,7 @@ export async function exportProductionReport(
           size: line.size,
           color: line.color,
           quantity: line.quantity,
-          date: new Date(order.createdAt).toLocaleDateString("es-MX"),
+          date: new Date(order.paidAt ?? order.createdAt).toLocaleDateString("es-MX"),
         });
       }
     }
