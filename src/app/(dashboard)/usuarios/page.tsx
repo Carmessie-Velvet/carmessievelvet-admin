@@ -13,6 +13,7 @@ import { TeamMemberRow } from "@/components/team/TeamMemberRow";
 import { RoleDialog, type RoleDialogMode } from "@/components/team/RoleDialog";
 import { CreateAccountDialog } from "@/components/team/CreateAccountDialog";
 import { ChangeEmailDialog } from "@/components/team/ChangeEmailDialog";
+import { CustomerOrdersDialog } from "@/components/team/CustomerOrdersDialog";
 import { RolesMatrixDialog } from "@/components/team/RolesMatrixDialog";
 import { staffAccountErrorMessage } from "@/components/team/team-errors";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -70,6 +71,7 @@ export default function UsersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
   const [emailTarget, setEmailTarget] = useState<ApiUser | null>(null);
+  const [ordersTarget, setOrdersTarget] = useState<ApiUser | null>(null);
   const [roleDialog, setRoleDialog] = useState<RoleDialogState | null>(null);
 
   // Buscar en la API en cada tecla sería un llamado por letra — se espera una
@@ -297,6 +299,7 @@ export default function UsersPage() {
                   onRemoveRole={(target, role) => void handleRemoveRole(target, role)}
                   onChangeEmail={setEmailTarget}
                   onDelete={(target) => void handleDeleteAccount(target)}
+                  onViewOrders={setOrdersTarget}
                 />
               ))}
             </ul>
@@ -357,6 +360,8 @@ export default function UsersPage() {
           }}
         />
       )}
+
+      {ordersTarget && <CustomerOrdersDialog key={ordersTarget.id} target={ordersTarget} onClose={() => setOrdersTarget(null)} />}
 
       {emailTarget && (
         <ChangeEmailDialog

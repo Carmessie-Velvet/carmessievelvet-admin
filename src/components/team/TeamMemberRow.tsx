@@ -1,6 +1,6 @@
 "use client";
 
-import { Mail, MoreHorizontal, ShieldPlus, Trash2, UserCog } from "lucide-react";
+import { Mail, MoreHorizontal, ShieldPlus, ShoppingBag, Trash2, UserCog } from "lucide-react";
 import { StatusChip } from "@/components/ui/status-chip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RoleChip } from "@/components/team/RoleChip";
@@ -36,7 +36,8 @@ function initials(user: ApiUser): string {
 /**
  * Una persona de la lista: avatar con iniciales, nombre y correo, sus roles
  * (con la × para quitarlos si quien mira es Super admin) y un menú «⋯» con lo
- * que se puede hacer con su cuenta. En teléfono los roles pasan debajo.
+ * que se puede hacer con su cuenta. En teléfono los roles pasan debajo. Tocar el
+ * nombre (o «Ver compras» en el menú) abre sus compras.
  */
 export function TeamMemberRow({
   user,
@@ -48,6 +49,7 @@ export function TeamMemberRow({
   onRemoveRole,
   onChangeEmail,
   onDelete,
+  onViewOrders,
 }: {
   user: ApiUser;
   isSelf: boolean;
@@ -58,6 +60,7 @@ export function TeamMemberRow({
   onRemoveRole: (user: ApiUser, role: UserRole) => void;
   onChangeEmail: (user: ApiUser) => void;
   onDelete: (user: ApiUser) => void;
+  onViewOrders: (user: ApiUser) => void;
 }) {
   const name = `${user.firstName} ${user.lastName}`;
   const isSuperAdminRow = user.roles.includes("SUPER_ADMIN");
@@ -71,6 +74,7 @@ export function TeamMemberRow({
   const canDelete = isStaffOnly(user);
   // Ninguna de estas acciones se aplica a la propia cuenta: dejaría a quien la hace sin acceso (o sin sesión).
   const hasMenu = !isSelf && (canChangeRole || canAddRole || canChangeEmail || canDelete);
+  // «Ver compras» sí aplica a cualquier cuenta, la propia incluida; por eso el nombre la abre en todas las filas aunque no haya menú.
 
   return (
     <li className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 md:grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,15rem)_7.5rem_2rem] md:px-5 md:py-2.5">
@@ -81,20 +85,26 @@ export function TeamMemberRow({
         {initials(user)}
       </span>
 
-      <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-sm leading-snug font-black">
+      <button
+        type="button"
+        onClick={() => onViewOrders(user)}
+        title="Ver sus compras"
+        aria-label={`Ver las compras de ${name}`}
+        className="group min-w-0 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <span className="flex items-center gap-1.5 text-sm leading-snug font-black group-hover:underline">
           <span className="truncate">{name}</span>
           {isSelf && (
             <span className="shrink-0 rounded-full border border-line px-1.5 py-px text-[11px] font-bold text-muted-foreground" title="Es tu cuenta: no puedes cambiarte el rol, el correo ni borrarla desde aquí.">
               Tú
             </span>
           )}
-        </p>
-        <p className="truncate text-[13px] leading-snug text-muted-foreground">
+        </span>
+        <span className="block truncate text-[13px] leading-snug text-muted-foreground">
           {user.email}
           {user.phoneNumber && <span className="max-md:hidden"> · {user.phoneNumber}</span>}
-        </p>
-      </div>
+        </span>
+      </button>
 
       <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 md:col-span-1 md:col-start-3 md:row-start-1">
         {user.roles.map((role) => (
@@ -130,6 +140,10 @@ export function TeamMemberRow({
               <MoreHorizontal className="size-4" aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-48">
+              <DropdownMenuItem className="py-2 md:py-1" onClick={() => onViewOrders(user)}>
+                <ShoppingBag aria-hidden="true" />
+                Ver compras
+              </DropdownMenuItem>
               {canChangeRole && (
                 <DropdownMenuItem className="py-2 md:py-1" onClick={() => onChangeRole(user)}>
                   <UserCog aria-hidden="true" />
