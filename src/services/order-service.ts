@@ -23,6 +23,12 @@ export interface CancelOrderOptions {
 export interface OrderService {
   getOrders(): Promise<ApiOrder[]>;
   getOrder(id: string): Promise<ApiOrder>;
+  /**
+   * Las órdenes de una clienta, de cualquier estatus: las que llevan su correo y,
+   * si tiene cuenta, las de su `userId` — para ver su historial de compras. Una
+   * sola página (100): ninguna clienta se acerca a eso.
+   */
+  getOrdersByCustomer(email: string, userId?: string): Promise<ApiOrder[]>;
   updateOrderStatus(
     id: string,
     status: OrderStatus,
@@ -141,6 +147,22 @@ export class RestOrderService implements OrderService {
 
   async getOrder(id: string): Promise<ApiOrder> {
     return apiFetch<ApiOrder>(`/v1/orders/${id}`);
+  }
+
+  async getOrdersByCustomer(email: string, userId?: string): Promise<ApiOrder[]> {
+    const wanted = email.trim().toLowerCase();
+    const [byEmail, byUser] = await Promise.all([
+      apiFetch<PaginatedResult<ApiOrder>>(`/v1/orders?email=${encodeURIComponent(email.trim())}&limit=100&page=1`),
+      userId
+        ? apiFetch<PaginatedResult<ApiOrder>>(`/v1/orders?userId=${encodeURIComponent(userId)}&limit=100&page=1`)
+        : Promise.resolve(null),
+    ]);
+    // `email` es una búsqueda parcial (ILIKE) en la API: «ana@x.com» también trae
+    // «mariana@x.com». Aquí se afina a coincidencia exacta; lo de `userId` ya es exacto.
+    const merged = new Map<string, ApiOrder>();
+    for (const o of byEmail.items) if (o.email.toLowerCase() === wanted) merged.set(o.id, o);
+    for (const o of byUser?.items ?? []) merged.set(o.id, o);
+    return [...merged.values()];
   }
 
   async updateOrderStatus(
