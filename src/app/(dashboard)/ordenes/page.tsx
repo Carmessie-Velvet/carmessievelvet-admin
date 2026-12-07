@@ -170,6 +170,8 @@ function paidDay(order: ApiOrder): string {
  * La lista admite un enlace con la vista ya elegida — `/ordenes?vista=paid&envio=ex`
  * (así abren las tarjetas de «Hoy»). Sin parámetros, arranca en «Activas» y con las
  * órdenes más recientes primero; `&orden=entrega` las pone por fecha prometida.
+ * `&buscar=correo@…` abre con la búsqueda ya escrita (así llega «Ver todos» desde
+ * el historial de una clienta).
  */
 export default function OrdersPage() {
   return (
@@ -208,7 +210,7 @@ function OrdersView() {
     const requested = searchParams.get("orden");
     return requested === "entrega" ? "due" : "recent";
   });
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => searchParams.get("buscar") ?? "");
   const [dueFilter, setDueFilter] = useState<DueFilter>("any");
   const [productFilter, setProductFilter] = useState("ALL");
   const [sizeFilter, setSizeFilter] = useState("ALL");
