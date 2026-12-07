@@ -33,7 +33,6 @@ import { RefundDialog, type RefundPayload } from "@/components/orders/RefundDial
 import { ChangeVariantDialog } from "@/components/orders/ChangeVariantDialog";
 import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDialog";
 import { ChangeOrderTrackingDialog } from "@/components/orders/ChangeOrderTrackingDialog";
-import { CustomerHistory } from "@/components/orders/CustomerHistory";
 import { OrderProgress } from "@/components/orders/OrderProgress";
 import { OrderStatusChip } from "@/components/orders/OrderStatusChip";
 import { OrderTimeline } from "@/components/orders/OrderTimeline";
@@ -1409,7 +1408,6 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 </p>
               )}
             </div>
-            <CustomerHistory key={order.id} orderId={order.id} email={order.email} userId={order.userId} />
             {(canEditEmail || canResendEmail) && (
               <div className="flex flex-col gap-2">
                 {canResendEmail && (
