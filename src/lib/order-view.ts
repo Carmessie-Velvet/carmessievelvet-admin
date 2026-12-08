@@ -23,9 +23,22 @@ export const STATUS_TONE: Record<OrderStatus, ChipTone> = {
 /** Color del texto de «Atrasada 2 días» / «Quedan 12 días» según qué tan cerca está la fecha. */
 export const DUE_TEXT_CLASS = { late: "text-chip-red-fg", soon: "text-chip-amber-fg", ok: "text-chip-neutral-fg" } as const;
 
-/** Estatus con el dinero ya cobrado de verdad (una cancelada sin pagar no cuenta). */
+/** Estatus de un apartado por transferencia que aún no se liquida (falta anticipo o saldo). */
+export const TRANSFER_OPEN_STATUSES: OrderStatus[] = [
+  "AWAITING_DEPOSIT",
+  "DEPOSIT_UNDER_REVIEW",
+  "RESERVED",
+  "READY",
+  "BALANCE_UNDER_REVIEW",
+];
+
+/**
+ * Estatus con el dinero ya cobrado de verdad (una cancelada sin pagar no cuenta).
+ * Un apartado abierto tampoco: a lo sumo lleva el anticipo, no el pedido pagado.
+ */
 export function wasPaid(order: Pick<ApiOrder, "status" | "paidAt">): boolean {
   if (order.status === "PENDING") return false;
+  if (TRANSFER_OPEN_STATUSES.includes(order.status)) return false;
   if (order.status === "CANCELLED") return Boolean(order.paidAt);
   return true;
 }

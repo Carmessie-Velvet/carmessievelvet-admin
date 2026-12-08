@@ -31,6 +31,7 @@ import {
   orderPrimaryName,
   orderSizes,
   shippingKindLabel,
+  TRANSFER_OPEN_STATUSES,
   wasPaid,
 } from "@/lib/order-view";
 import { saveOrdersNav } from "@/lib/orders-nav";
@@ -96,9 +97,7 @@ const VIEWS: ViewDef[] = [
   {
     key: "layaway",
     label: "Apartados",
-    test: (o) =>
-      o.paymentMode === "TRANSFER" &&
-      ["AWAITING_DEPOSIT", "DEPOSIT_UNDER_REVIEW", "RESERVED", "READY", "BALANCE_UNDER_REVIEW"].includes(o.status),
+    test: (o) => o.paymentMode === "TRANSFER" && TRANSFER_OPEN_STATUSES.includes(o.status),
   },
   { key: "unpaid", label: "Sin pagar", test: (o) => o.status === "PENDING" },
   {
