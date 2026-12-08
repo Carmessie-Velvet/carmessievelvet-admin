@@ -20,7 +20,7 @@ export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
-  const { pendingReturns, storeStatus } = usePanelCounts();
+  const { pendingChats, pendingReturns, storeStatus } = usePanelCounts();
   const roles = user?.roles ?? [];
 
   const groups = PANEL_NAV.map((group) => ({
@@ -57,7 +57,7 @@ export function AppSidebar() {
             </div>
             {group.items.map((item) => {
               const active = isNavItemActive(item, pathname);
-              const badge = item.key === "devoluciones" ? pendingReturns : 0;
+              const badge = item.key === "devoluciones" ? pendingReturns : item.key === "conversaciones" ? pendingChats : 0;
               return (
                 <Link
                   key={item.key}

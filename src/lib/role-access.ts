@@ -18,13 +18,13 @@ export interface RoleCard {
   note: string;
 }
 
-const FULL_MENU = ["Hoy", "Órdenes", "Devoluciones", "Producción", "Productos", "Promociones", "Portada y reseñas", "Ajustes"];
+const FULL_MENU = ["Hoy", "Órdenes", "Conversaciones", "Devoluciones", "Producción", "Productos", "Promociones", "Portada y reseñas", "Ajustes"];
 
 export const ROLE_CARDS: RoleCard[] = [
   { role: "SUPER_ADMIN", home: "Hoy", menu: FULL_MENU, note: "Todo. Además puede cambiar correos y dar o quitar cualquier rol." },
   { role: "ADMIN", home: "Hoy", menu: FULL_MENU, note: "Todo el panel. En equipo tiene algunos límites (abajo)." },
-  { role: "SALES", home: "Órdenes", menu: ["Órdenes", "Devoluciones", "Producción"], note: "Mueve órdenes, genera guías y resuelve devoluciones." },
-  { role: "SUPPORT", home: "Órdenes", menu: ["Órdenes"], note: "Consulta, reenvía correos, deja notas y descarga guías. No cambia nada de la orden." },
+  { role: "SALES", home: "Órdenes", menu: ["Órdenes", "Conversaciones", "Devoluciones", "Producción"], note: "Mueve órdenes, genera guías y resuelve devoluciones." },
+  { role: "SUPPORT", home: "Órdenes", menu: ["Órdenes", "Conversaciones"], note: "Contesta los chats de WhatsApp. Consulta, reenvía correos, deja notas y descarga guías. No cambia nada de la orden." },
   { role: "MARKETING", home: "Productos", menu: ["Productos", "Promociones"], note: "Catálogo, cupones y descuentos. No ve órdenes ni ventas." },
 ];
 
@@ -62,6 +62,7 @@ export const ROLE_MATRIX: MatrixGroup[] = [
     rows: [
       row("Hoy (pendientes y ventas)", "sa"),
       row("Órdenes", "savt"),
+      row("Conversaciones (chats de WhatsApp)", "savt"),
       row("Devoluciones", "sav"),
       row("Producción", "sav"),
       row("Productos", "sam"),
