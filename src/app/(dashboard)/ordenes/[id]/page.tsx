@@ -538,6 +538,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
   const transferOpen =
     order.paymentMode === "TRANSFER" && TRANSFER_OPEN_STATUSES.includes(order.status);
   const showManualAdvance = canOperate && Boolean(next) && !automated;
+  // Lo que ya se cobró de un apartado abierto: total (+ recargo) menos lo que aún se debe.
+  const approvedPaid =
+    order.balanceDue != null ? Math.max(0, order.total + (order.lateFee ?? 0) - order.balanceDue) : 0;
   const cancellable = canOperate && CANCELLABLE_STATUSES.includes(order.status);
   // Una orden ya enviada/entregada no se "cancela" — la API solo deja
   // reembolsarla (total o parcial), así que el botón y el diálogo lo dicen.
@@ -1527,9 +1530,15 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 <dt>Envío {shippingKindLabel(order)}</dt>
                 <dd>{formatCurrency(order.shippingTotal)}</dd>
               </div>
+              {transferOpen && order.balanceDue != null && approvedPaid > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Anticipo aprobado</dt>
+                  <dd>-{formatCurrency(approvedPaid)}</dd>
+                </div>
+              )}
               <div className="flex justify-between border-t border-border pt-2 text-base font-black">
-                <dt>{paid ? "Total pagado" : "Total por pagar"}</dt>
-                <dd>{formatCurrency(order.total)}</dd>
+                <dt>{paid ? "Total pagado" : transferOpen && order.balanceDue != null ? "Saldo pendiente" : "Total por pagar"}</dt>
+                <dd>{formatCurrency(transferOpen && order.balanceDue != null ? order.balanceDue : order.total)}</dd>
               </div>
               {order.refundedAmount > 0 && (
                 <div className="flex justify-between text-chip-red-fg">
