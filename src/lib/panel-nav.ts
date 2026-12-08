@@ -1,5 +1,6 @@
 import {
   Home,
+  MessageCircle,
   Package,
   Scissors,
   Settings,
@@ -19,7 +20,7 @@ import {
  */
 export interface PanelNavItem {
   /** Clave estable (para el badge y para pruebas manuales). */
-  key: "hoy" | "ordenes" | "devoluciones" | "produccion" | "productos" | "promociones" | "escaparate" | "ajustes";
+  key: "hoy" | "ordenes" | "conversaciones" | "devoluciones" | "produccion" | "productos" | "promociones" | "escaparate" | "ajustes";
   href: string;
   label: string;
   /** Texto corto para la barra de abajo en teléfono. */
@@ -39,6 +40,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     items: [
       { key: "hoy", href: "/", label: "Hoy", short: "Hoy", icon: Home },
       { key: "ordenes", href: "/ordenes", label: "Órdenes", short: "Órdenes", icon: Package },
+      { key: "conversaciones", href: "/conversaciones", label: "Conversaciones", short: "Chats", icon: MessageCircle },
       { key: "devoluciones", href: "/devoluciones", label: "Devoluciones", short: "Devol.", icon: Undo2 },
       { key: "produccion", href: "/produccion", label: "Producción", short: "Producción", icon: Scissors },
     ],

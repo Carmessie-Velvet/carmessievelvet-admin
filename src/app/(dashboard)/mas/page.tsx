@@ -9,6 +9,7 @@ import { isNavItemVisible } from "@/lib/nav-access";
 import { roleLabelFor } from "@/lib/role-label";
 
 const MORE_LINKS = [
+  { href: "/conversaciones", label: "Conversaciones", hint: "Chats de WhatsApp con las clientas" },
   { href: "/productos", label: "Productos", hint: "Catálogo y categorías" },
   { href: "/promociones", label: "Promociones", hint: "Cupones y descuentos" },
   { href: "/inicio", label: "Portada y reseñas", hint: "Portada, banner y reseñas" },

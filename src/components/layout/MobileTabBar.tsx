@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 export function MobileTabBar() {
   const pathname = usePathname();
   const { user } = useAuth();
-  const { pendingReturns } = usePanelCounts();
+  const { pendingChats, pendingReturns } = usePanelCounts();
   const roles = user?.roles ?? [];
 
   const tabs = PANEL_NAV.flatMap((group) => group.items).filter(
@@ -32,7 +32,7 @@ export function MobileTabBar() {
     >
       {tabs.map((tab) => {
         const active = isNavItemActive(tab, pathname);
-        const badge = tab.key === "devoluciones" ? pendingReturns : 0;
+        const badge = tab.key === "devoluciones" ? pendingReturns : tab.key === "conversaciones" ? pendingChats : 0;
         return (
           <TabLink key={tab.key} href={tab.href} active={active} label={tab.short}>
             <tab.icon className="size-5" aria-hidden="true" />
