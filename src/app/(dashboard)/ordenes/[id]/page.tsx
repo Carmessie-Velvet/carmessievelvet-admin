@@ -24,7 +24,7 @@ import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
 import { dueInfo } from "@/lib/lead-time";
-import { itemVariantLabel, parseOrderNotes, shippingKindLabel, wasPaid } from "@/lib/order-view";
+import { itemVariantLabel, parseOrderNotes, shippingKindLabel, TRANSFER_OPEN_STATUSES, wasPaid } from "@/lib/order-view";
 import { buildOrderTimeline } from "@/lib/order-timeline";
 import { useOrderNeighbors } from "@/hooks/use-order-neighbors";
 import { Textarea } from "@/components/ui/textarea";
@@ -536,8 +536,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
   // Un apartado abierto se opera desde TransferOrderCard (sus transiciones son
   // las del flujo, no un estatus libre); al quedar PAID es un pedido normal.
   const transferOpen =
-    order.paymentMode === "TRANSFER" &&
-    ["AWAITING_DEPOSIT", "DEPOSIT_UNDER_REVIEW", "RESERVED", "READY", "BALANCE_UNDER_REVIEW"].includes(order.status);
+    order.paymentMode === "TRANSFER" && TRANSFER_OPEN_STATUSES.includes(order.status);
   const showManualAdvance = canOperate && Boolean(next) && !automated;
   const cancellable = canOperate && CANCELLABLE_STATUSES.includes(order.status);
   // Una orden ya enviada/entregada no se "cancela" — la API solo deja
@@ -1493,7 +1492,12 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
           {/* Pago */}
           <SectionCard title="Pago">
-            {paid ? (
+            {transferOpen ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip tone="amber">{ORDER_STATUS_LABEL[order.status]}</StatusChip>
+                <span className="text-xs text-muted-foreground">El detalle de pagos está en la tarjeta del apartado.</span>
+              </div>
+            ) : paid ? (
               <div className="flex flex-wrap items-center gap-2">
                 <StatusChip tone="green">Pago confirmado</StatusChip>
                 {order.paidAt && <span className="text-xs text-muted-foreground">{formatWhen(order.paidAt)}</span>}
