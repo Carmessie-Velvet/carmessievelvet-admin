@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Banknote, ExternalLink } from "lucide-react";
+import { Banknote, Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SectionIcon } from "@/components/ui/section-icon";
+import { ReceiptViewerDialog } from "@/components/orders/ReceiptViewerDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format-currency";
@@ -71,6 +72,7 @@ interface TransferOrderCardProps {
 export function TransferOrderCard({ order, canOperate, onOrderChange }: TransferOrderCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ApiOrderPayment | null>(null);
+  const [viewing, setViewing] = useState<ApiOrderPayment | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -93,16 +95,6 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
     } finally {
       setBusy(null);
     }
-  }
-
-  async function viewReceipt(payment: ApiOrderPayment) {
-    // La URL firmada vence en ~5 min: se pide al momento y no se guarda.
-    const result = await run(
-      `view-${payment.id}`,
-      () => orderService.getReceiptUrl(order.id, payment.id),
-      "Comprobante abierto."
-    );
-    if (result) window.open(result.url, "_blank", "noopener,noreferrer");
   }
 
   async function approve(payment: ApiOrderPayment) {
@@ -225,8 +217,8 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
                   <td className="py-2">
                     {canOperate && (
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void viewReceipt(p)}>
-                          <ExternalLink className="size-3.5" /> Ver
+                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setViewing(p)}>
+                          <Eye className="size-3.5" /> Ver
                         </Button>
                         {p.status === "UNDER_REVIEW" && (
                           <>
@@ -255,6 +247,15 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
 
         {link && <LinkNotice link={link} />}
       </CardContent>
+
+      <ReceiptViewerDialog
+        open={!!viewing}
+        onOpenChange={(o) => !o && setViewing(null)}
+        orderId={order.id}
+        paymentId={viewing?.id ?? null}
+        title={`Comprobante del ${viewing ? KIND_LABEL[viewing.kind].toLowerCase() : "pago"}`}
+        filename={`comprobante-${order.orderNumber}-${viewing ? KIND_LABEL[viewing.kind].toLowerCase() : "pago"}`}
+      />
 
       <Dialog open={!!rejectTarget} onOpenChange={(o) => !o && setRejectTarget(null)}>
         <DialogContent>

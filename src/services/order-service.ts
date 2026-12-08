@@ -132,6 +132,8 @@ export interface OrderService {
   getOrderPayments(id: string): Promise<ApiOrderPayment[]>;
   /** URL firmada (~5 min): pedirla al abrir el comprobante, nunca guardarla. */
   getReceiptUrl(orderId: string, paymentId: string): Promise<ApiReceiptUrl>;
+  /** El archivo del comprobante (imagen o PDF) para el visor del panel. */
+  getReceiptBlob(orderId: string, paymentId: string): Promise<Blob>;
   approvePayment(orderId: string, paymentId: string): Promise<ApiOrder>;
   rejectPayment(orderId: string, paymentId: string, reason: string): Promise<ApiOrder>;
   markOrderReady(id: string): Promise<ApiOrder>;
@@ -153,6 +155,10 @@ export class RestOrderService implements OrderService {
 
   getOrderPayments(id: string) {
     return apiFetch<ApiOrderPayment[]>(`/v1/orders/${id}/payments`);
+  }
+
+  getReceiptBlob(orderId: string, paymentId: string) {
+    return apiFetchBlob(`/v1/orders/${orderId}/payments/${paymentId}/receipt/file`);
   }
 
   getReceiptUrl(orderId: string, paymentId: string) {
