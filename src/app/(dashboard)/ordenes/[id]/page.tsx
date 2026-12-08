@@ -6,20 +6,16 @@ import Link from "next/link";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
-  HelpCircle,
-  History,
   Loader2,
   Mail,
-  MapPin,
-  Package,
   Pencil,
   Printer,
-  Receipt,
   RefreshCw,
   Send,
-  StickyNote,
-  Truck,
   Undo2,
 } from "lucide-react";
 import { orderService } from "@/services/order-service";
@@ -27,6 +23,10 @@ import { enviatodoService } from "@/services/enviatodo-service";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
+import { dueInfo } from "@/lib/lead-time";
+import { itemVariantLabel, parseOrderNotes, shippingKindLabel, wasPaid } from "@/lib/order-view";
+import { buildOrderTimeline } from "@/lib/order-timeline";
+import { useOrderNeighbors } from "@/hooks/use-order-neighbors";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TransferOrderCard } from "@/components/orders/TransferOrderCard";
@@ -34,6 +34,9 @@ import { RefundDialog, type RefundPayload } from "@/components/orders/RefundDial
 import { ChangeVariantDialog } from "@/components/orders/ChangeVariantDialog";
 import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDialog";
 import { ChangeOrderTrackingDialog } from "@/components/orders/ChangeOrderTrackingDialog";
+import { OrderProgress } from "@/components/orders/OrderProgress";
+import { OrderStatusChip } from "@/components/orders/OrderStatusChip";
+import { OrderTimeline } from "@/components/orders/OrderTimeline";
 import { formatCurrency } from "@/lib/format-currency";
 import {
   CANCELLABLE_STATUSES,
@@ -42,30 +45,30 @@ import {
   ORDER_STATUS_LABEL,
   REFUND_MODE_LABEL,
   RESEND_EMAIL_ROLES,
-  RESEND_TEMPLATE_LABEL,
   resendEmailLabelFor,
   RETURN_REQUEST_STATUS_LABEL,
-  statusBadgeVariant,
   TRACKING_CHANGE_ELIGIBLE_STATUSES,
   TRACKING_CHANGE_ROLES,
   VARIANT_CHANGE_ELIGIBLE_STATUSES,
   type ApiAdminOrderShipment,
   type ApiOrder,
   type OrderItem,
+  type OrderStatus,
 } from "@/types/orders";
+import type { OrdersNavItem } from "@/lib/orders-nav";
 import type { ApiEnviatodoPackage, ApiShipmentQuote } from "@/types/shipping";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SectionIcon } from "@/components/ui/section-icon";
+import { StatusChip } from "@/components/ui/status-chip";
+import { Card } from "@/components/ui/card";
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -84,6 +87,13 @@ import {
 import { cn } from "@/lib/utils";
 
 const SHIPMENT_ELIGIBLE_STATUSES: ApiOrder["status"][] = ["PAID", "PROCESSING"];
+
+const STEP_INDEX: Partial<Record<OrderStatus, number>> = {
+  PAID: 0,
+  PROCESSING: 1,
+  SHIPPED: 2,
+  DELIVERED: 3,
+};
 
 // La API contesta estos errores en inglés; en el panel se muestran en español
 // y, en el caso del enfriamiento, con los segundos que faltan.
@@ -119,58 +129,99 @@ function packageLabel(pkg: ApiEnviatodoPackage): string {
 }
 
 /**
- * Explicación en español llano de qué significa cada paso — tal como lo
- * describió el equipo de back (mensaje de Efren Almanza, 5/9/26): "en
- * preparación" es trabajo humano (buscar/empacar), generar la guía deja el
- * pedido listo para que Estafeta lo recolecte, y de ahí en adelante el
- * estatus avanza solo según lo que reporte la paquetería — todo esto solo
- * aplica a envíos EXPRESS, STANDARD sigue siendo 100% manual.
+ * Qué significa cada paso, en español llano. Es el mismo ciclo que explicó el
+ * equipo de backend: «en proceso» es trabajo humano (armar, revisar, empacar);
+ * en Express generar la guía mueve la orden sola y de ahí en adelante el
+ * estatus lo mueve Estafeta; en Estándar todo es a mano y «Enviada» es el
+ * último paso real.
  */
 const STATUS_GUIDE: { title: string; body: string }[] = [
-  { title: "Pagada", body: "El cliente ya pagó. Es momento de empezar a preparar el pedido (todas las piezas son sobre pedido)." },
+  {
+    title: "Pagada",
+    body: "La clienta ya pagó. Es momento de empezar a preparar el pedido (las piezas sobre pedido se elaboran desde aquí).",
+  },
   {
     title: "En proceso",
-    body: "Estás armando el pedido: buscas la prenda, la revisas y la empacas. Cuando esté lista: si el envío es EXPRESS, genera la guía (tarjeta de abajo) — la orden pasa sola a \"En proceso\". Si es STANDARD, avanza el estatus a mano con el botón de arriba.",
+    body: "Estás armando el pedido: se hace, se revisa y se empaca. En Express genera la guía y pasa sola a En proceso; en Estándar avanza el estado a mano.",
   },
   {
-    title: "Guía generada (solo EXPRESS)",
-    body: "Ya se creó la guía de Estafeta. Descarga el PDF, imprímelo y entrega el paquete cuando pasen a recolectarlo — de aquí en adelante el estado avanza solo. Si algo falla con Enviatodo, queda un botón manual de respaldo en \"Estado del pedido\".",
+    title: "Guía generada (solo Express)",
+    body: "Ya existe la guía de Estafeta. Descarga el PDF, imprímelo y entrega el paquete. De aquí en adelante avanza solo; hay un botón manual de respaldo.",
   },
   {
-    title: "Enviada / Entregada",
-    body: "Para EXPRESS esto lo actualiza solo el sistema según lo que reporte Estafeta (puede tardar hasta 30 min) — normalmente no hace falta tocar nada (si algo falla, hay un botón manual de respaldo arriba). Para STANDARD lo marcas tú a mano con el botón de arriba.",
+    title: "Enviada y Entregada",
+    body: "En Express lo actualiza el sistema según Estafeta (puede tardar hasta 30 min). En Estándar el último paso es Enviada; Entregada es opcional, cuando te confirmen que llegó.",
   },
   {
-    title: "Cancelada / Reembolsada",
-    body: "Solo se llega aquí desde el botón \"Cancelar orden\" (o \"Reembolsar\", si el pedido ya salió) — nunca cambia sola.",
+    title: "Cancelada o Reembolsada",
+    body: "Cancelada es una orden que se canceló sin estar pagada. Si ya estaba pagada, al cancelarla o reembolsarla queda como Reembolsada o Reembolso parcial.",
   },
 ];
 
 function StatusGuideCard() {
+  const [open, setOpen] = useState(false);
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <SectionIcon icon={HelpCircle} index={0} />
-          <div>
-            <CardTitle className="text-base">¿Qué significa cada paso?</CardTitle>
-            <CardDescription>Guía rápida del ciclo de vida de una orden.</CardDescription>
-          </div>
+    <Card className="gap-0 px-4 py-2 md:px-5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-9 w-full items-center justify-between gap-3 text-left text-sm font-extrabold"
+      >
+        ¿Qué significa cada paso?
+        <span className="text-lg leading-none text-muted-foreground">{open ? "−" : "+"}</span>
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-3">
+          {STATUS_GUIDE.map((item) => (
+            <div key={item.title}>
+              <p className="text-sm font-bold">{item.title}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{item.body}</p>
+            </div>
+          ))}
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {STATUS_GUIDE.map((item) => (
-          <div key={item.title}>
-            <p className="text-sm font-medium">{item.title}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{item.body}</p>
-          </div>
-        ))}
-      </CardContent>
+      )}
     </Card>
   );
 }
 
-export default function OrderDetailPage() {
+function SectionCard({
+  title,
+  subtitle,
+  action,
+  children,
+  className,
+}: {
+  title: string;
+  subtitle?: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <Card className={cn("gap-3 px-4 py-4 md:px-5", className)}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-black">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-[13px] text-muted-foreground">{subtitle}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function formatWhen(iso: string): string {
+  return new Date(iso).toLocaleString("es-MX", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function OrderDetail({ orderId }: { orderId: string }) {
   const router = useRouter();
   const { prompt, confirm } = useConfirmDialog();
   const { user } = useAuth();
@@ -180,7 +231,6 @@ export default function OrderDetailPage() {
   // (paquetes de Enviatodo, la vista del envío con el costo real). La API
   // responde 403 a todo eso de todos modos; esto evita ofrecer de más.
   const canOperate = canOperateOrders(user?.roles ?? []);
-  const params = useParams<{ id: string }>();
   const [order, setOrder] = useState<ApiOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [trackingNumber, setTrackingNumber] = useState("");
@@ -194,6 +244,8 @@ export default function OrderDetailPage() {
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [trackingDialogOpen, setTrackingDialogOpen] = useState(false);
   const [resending, setResending] = useState(false);
+  const neighbors = useOrderNeighbors(orderId);
+  const [pendingNav, setPendingNav] = useState<string | null>(null);
 
   const [packages, setPackages] = useState<ApiEnviatodoPackage[] | null>(null);
   const [selectedPackageId, setSelectedPackageId] = useState("");
@@ -209,7 +261,7 @@ export default function OrderDetailPage() {
     let cancelled = false;
 
     orderService
-      .getOrder(params.id)
+      .getOrder(orderId)
       .then((data) => {
         if (!cancelled) {
           setOrder(data);
@@ -230,7 +282,7 @@ export default function OrderDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id, router]);
+  }, [orderId, router]);
 
   useEffect(() => {
     if (
@@ -436,8 +488,8 @@ export default function OrderDetailPage() {
     }
   }
 
-  async function handleSaveAdminNotes() {
-    if (!order) return;
+  async function handleSaveAdminNotes(): Promise<boolean> {
+    if (!order) return false;
     setSavingNotes(true);
     try {
       const trimmed = adminNotesDraft.trim();
@@ -445,8 +497,10 @@ export default function OrderDetailPage() {
       setOrder(updated);
       setAdminNotesDraft(updated.adminNotes ?? "");
       toast.success("Nota interna actualizada.");
+      return true;
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudo guardar la nota.");
+      return false;
     } finally {
       setSavingNotes(false);
     }
@@ -535,806 +589,1001 @@ export default function OrderDetailPage() {
     }
   }
 
+  const stepIndex = STEP_INDEX[order.status] ?? -1;
+  const unpaid = order.status === "PENDING";
+  const off =
+    order.status === "CANCELLED" ||
+    order.status === "REFUNDED" ||
+    order.status === "PARTIALLY_REFUNDED";
+  const paid = wasPaid(order);
+  const pendingReturn = order.returnRequest?.status === "PENDING";
+  const due = dueInfo(order);
+  const notesInfo = parseOrderNotes(order);
+  const buyerNotes = notesInfo.lines.filter((l) => l.kind === "buyer");
+  const systemNotes = notesInfo.lines.filter((l) => l.kind === "system");
+  const timeline = buildOrderTimeline(order);
+  const notesDirty = adminNotesDraft !== (order.adminNotes ?? "");
+  const showQuoteTools =
+    canOperate && automated && !order.shipment && SHIPMENT_ELIGIBLE_STATUSES.includes(order.status);
+  const canDownloadGuide = Boolean(order.shipment);
+  const carrierLabel = order.carrier ?? (automated ? "Estafeta" : "Correos de México");
+  const shipName = `${shippingKindLabel(order)} · ${carrierLabel}`;
+  const cancelLabel = unpaid
+    ? "Cancelar orden…"
+    : stepIndex >= 0 && stepIndex < 2
+      ? "Cancelar orden y reembolsar…"
+      : "Reembolsar…";
+  const dueClass = due
+    ? due.tone === "late"
+      ? "text-chip-red-fg"
+      : due.tone === "soon"
+        ? "text-chip-amber-fg"
+        : "text-muted-foreground"
+    : "";
+
+  function goTo(target: OrdersNavItem | null) {
+    if (!target) return;
+    if (notesDirty) {
+      setPendingNav(target.id);
+      return;
+    }
+    router.push(`/ordenes/${target.id}`);
+  }
+
+  async function saveAndGo() {
+    const target = pendingNav;
+    if (!target) return;
+    const ok = await handleSaveAdminNotes();
+    if (ok) {
+      setPendingNav(null);
+      router.push(`/ordenes/${target}`);
+    }
+  }
+
+  function copyAddress() {
+    const a = order!.shippingAddress;
+    if (!a) return;
+    const text = [
+      a.fullName,
+      `${a.street} ${a.extNumber}${a.intNumber ? `, Int. ${a.intNumber}` : ""}, ${a.suburb}`,
+      `${a.city}, ${a.state ?? a.stateCode} ${a.postalCode}`,
+      a.reference ? `Ref.: ${a.reference}` : "",
+      `Tel. ${a.phone}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success("Dirección copiada."))
+      .catch(() => toast.error("No se pudo copiar la dirección."));
+  }
+
+  // ---- Tarjeta de «siguiente paso» ---------------------------------------
+  type NextKind = "dark" | "light" | "alert";
+  let nextKind: NextKind = "light";
+  let nextKicker = "Siguiente paso";
+  let nextTitle = "";
+  let nextBody = "";
+
+  if (unpaid) {
+    nextKind = "alert";
+    nextKicker = "Todavía no";
+    nextTitle = "No la prepares: el pago no ha entrado";
+    nextBody =
+      "La compradora puede volver a intentar el pago. Cuando pague, la orden pasa sola a “Pagada”.";
+  } else if (off) {
+    nextKicker = "Esta orden ya está en un estado final";
+    nextTitle = ORDER_STATUS_LABEL[order.status];
+    nextBody = [
+      order.cancellationReason ? `Motivo: ${order.cancellationReason}.` : "",
+      order.refundedAmount > 0
+        ? `Se reembolsaron ${formatCurrency(order.refundedAmount)} de ${formatCurrency(order.total)}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  } else if (pendingReturn) {
+    nextKicker = "Por responder";
+    nextTitle = "Pidió una devolución";
+    nextBody = canOperate
+      ? "Revisa el motivo en la solicitud y respóndele. No hace falta marcar la orden como entregada."
+      : "La revisa el equipo de operación.";
+  } else if (automated) {
+    if (order.status === "PAID" || (order.status === "PROCESSING" && !order.shipment)) {
+      nextKind = canOperate ? "dark" : "light";
+      nextTitle = canOperate ? "Cuando esté cosida, genera la guía" : "Todavía no hay guía";
+      nextBody = canOperate
+        ? "Primero cotiza y elige paquetería. La clienta ya pagó el envío: el precio de abajo es lo que Enviatodo te cobra a ti. Al generarla, la orden pasa sola a “En proceso”."
+        : "La genera el equipo de operación.";
+    } else if (order.status === "PROCESSING") {
+      nextKind = "dark";
+      nextTitle = canOperate ? "Imprime la guía y entrega el paquete" : "La guía ya está lista";
+      nextBody =
+        "No marques nada: cuando Estafeta lo escanee, la orden pasa sola a “Enviada” (se revisa cada 30 min).";
+    } else if (order.status === "SHIPPED") {
+      nextKicker = "En camino";
+      nextTitle = "No tienes que hacer nada";
+      nextBody = "Estafeta actualiza el estado hasta que se entregue.";
+    }
+  } else {
+    if (order.status === "PAID") {
+      nextKind = canOperate ? "dark" : "light";
+      nextTitle = canOperate ? "Márcala “En proceso” al empezarla" : "Pagada, sin empezar";
+      nextBody = canOperate
+        ? "En Estándar todo es manual. No se genera guía automática."
+        : "Los cambios de estado los hace el equipo de operación.";
+    } else if (order.status === "PROCESSING") {
+      nextKind = canOperate ? "dark" : "light";
+      nextTitle = canOperate ? "Lleva el paquete a Correos y captura el número" : "En proceso";
+      nextBody = canOperate
+        ? "La clienta recibe el correo “Enviado” con ese número."
+        : "La envía el equipo de operación.";
+    } else if (order.status === "SHIPPED") {
+      nextKicker = "En camino";
+      nextTitle = canOperate ? "No tienes nada pendiente" : `Enviada por ${carrierLabel}`;
+      nextBody = canOperate
+        ? `Enviada${order.trackingNumber ? ` con el número ${order.trackingNumber}` : ""} por ${carrierLabel}. Márcala entregada solo si te confirman que llegó. La compradora puede pedir devolución sin que la marques.`
+        : order.trackingNumber
+          ? `Número ${order.trackingNumber}.`
+          : "";
+    }
+  }
+  if (order.status === "DELIVERED" && !pendingReturn) {
+    nextKicker = "Terminada";
+    nextTitle = "Entregada";
+    nextBody = canOperate
+      ? "Nada pendiente. Desde aquí ya no se cancela: solo se puede reembolsar."
+      : "Nada pendiente.";
+  }
+
+  const onDark = nextKind === "dark";
+  const nextInput = cn("max-w-64", onDark && "border-white/30 bg-white text-foreground");
+  const primaryBtn = cn(
+    "h-10 gap-1.5 px-4 font-extrabold md:h-9",
+    onDark && "bg-white text-primary hover:bg-white/90"
+  );
+  const renderItemVariant = (item: OrderItem) =>
+    item.selections && item.selections.length > 0 ? (
+      <div className="flex flex-col gap-0.5">
+        {item.selections.map((selection) => (
+          <span key={selection.id} className="text-xs whitespace-nowrap">
+            {selection.componentName}: {selection.size}
+            {selection.color ? ` (${selection.color})` : ""}
+          </span>
+        ))}
+      </div>
+    ) : (
+      itemVariantLabel(item)
+    );
+  const renderChangeSize = (item: OrderItem) =>
+    canOperate && item.madeToOrder && VARIANT_CHANGE_ELIGIBLE_STATUSES.includes(order.status) ? (
+      <Button type="button" variant="outline" size="xs" className="mt-1.5 flex" onClick={() => setVariantItem(item)}>
+        <Pencil className="size-3" />
+        Cambiar talla
+      </Button>
+    ) : null;
+  const navBtn =
+    "inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-line bg-card px-2 text-[13px] font-bold whitespace-nowrap hover:bg-muted disabled:cursor-default disabled:opacity-40 disabled:hover:bg-card";
+  const manualFallback =
+    canOperate && automated && Boolean(next) && (order.status === "PROCESSING" || order.status === "SHIPPED");
+
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex items-center gap-3">
+    <div className="mx-auto flex max-w-6xl flex-col gap-3.5 md:gap-4">
+      <div className="flex items-center justify-between gap-2">
         <Link
           href="/ordenes"
-          aria-label="Volver a órdenes"
-          className={cn(buttonVariants({ variant: "outline", size: "icon" }))}
+          className="inline-flex h-8 min-w-0 items-center gap-1 text-[13px] font-bold text-primary hover:underline"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-4 shrink-0" />
+          <span className="truncate">Órdenes{neighbors.label !== "Órdenes" ? ` · ${neighbors.label}` : ""}</span>
         </Link>
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{order.orderNumber}</h1>
-            {order.orderNumber.startsWith("TMP-") && (
-              <Badge
-                variant="secondary"
-                title="El folio oficial (CM-XXXXXX) se asigna cuando se confirma el pago — este es solo el folio temporal."
-              >
-                Folio pendiente de pago
-              </Badge>
+        {neighbors.position && (
+          <nav aria-label="Pedido anterior y siguiente" className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!neighbors.prev}
+              aria-label={neighbors.prev ? `Pedido anterior: ${neighbors.prev.folio}` : "No hay pedido anterior"}
+              onClick={() => goTo(neighbors.prev)}
+              className={navBtn}
+            >
+              <ChevronLeft className="size-4" />
+              <span className="hidden md:inline">{neighbors.prev ? neighbors.prev.folio : "Primero"}</span>
+            </button>
+            <span className="min-w-12 text-center text-xs font-semibold whitespace-nowrap text-muted-foreground">
+              {neighbors.position.index} de {neighbors.position.total}
+            </span>
+            <button
+              type="button"
+              disabled={!neighbors.next}
+              aria-label={neighbors.next ? `Pedido siguiente: ${neighbors.next.folio}` : "No hay pedido siguiente"}
+              onClick={() => goTo(neighbors.next)}
+              className={navBtn}
+            >
+              <span className="hidden md:inline">{neighbors.next ? neighbors.next.folio : "Último"}</span>
+              <ChevronRight className="size-4" />
+            </button>
+          </nav>
+        )}
+      </div>
+
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <h1 className="text-2xl font-black tracking-[-0.02em] md:text-3xl">{order.orderNumber}</h1>
+            <StatusChip tone={automated ? "blue" : "neutral"}>{shipName}</StatusChip>
+            {unpaid ? (
+              <StatusChip tone="red">Pendiente de pago</StatusChip>
+            ) : (
+              <OrderStatusChip status={order.status} />
             )}
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {new Date(order.createdAt).toLocaleString("es-MX")}
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
+            {due && (
+              <span className={cn("font-bold", dueClass)}>
+                {due.label} · {due.dateLabel}
+              </span>
+            )}
+            <span>Creada el {formatWhen(order.createdAt)}</span>
+            {order.orderNumber.startsWith("TMP-") && (
+              <span title="El folio oficial (CM-XXXXXX) se asigna cuando se confirma el pago — este es solo el folio temporal.">
+                · Folio pendiente de pago
+              </span>
+            )}
           </p>
         </div>
         <Link
           href={`/ordenes/${order.id}/imprimir`}
           target="_blank"
           rel="noopener"
-          className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}
+          aria-label="Imprimir resumen"
+          className={cn(buttonVariants({ variant: "outline" }), "h-9 shrink-0 gap-1.5 px-2.5 md:h-8")}
         >
           <Printer className="size-4" />
-          Imprimir resumen
+          <span className="hidden md:inline">Imprimir resumen</span>
         </Link>
-        <Badge variant={statusBadgeVariant(order.status)}>
-          {ORDER_STATUS_LABEL[order.status]}
-        </Badge>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_280px] lg:items-start">
-      <div className="flex flex-col gap-6">
-      {order.paymentMode === "TRANSFER" && (
-        <TransferOrderCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
-      )}
-      {!transferOpen && (
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <SectionIcon icon={Package} index={0} />
-            <div>
-              <CardTitle>Estado del pedido</CardTitle>
-              <CardDescription>
-                {order.status === "PENDING"
-                  ? "Todavía no se confirma el pago — no hay acciones manuales disponibles."
-                  : canOperate
-                    ? "Avanza el estado a medida que se procesa el envío."
-                    : "Consulta en qué va el pedido. Los cambios de estatus los hace el equipo de operación."}
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          {showManualAdvance && next === "SHIPPED" && (
-            <>
-              <Input
-                value={trackingNumber}
-                onChange={(e) => setTrackingNumber(e.target.value)}
-                placeholder="Número de rastreo (opcional)"
-                className="max-w-56"
-              />
-              <Input
-                value={carrier}
-                onChange={(e) => setCarrier(e.target.value)}
-                placeholder="Paquetería (ej. Correos de México)"
-                className="max-w-56"
-              />
-            </>
-          )}
-          {showManualAdvance && next && (
-            <Button type="button" disabled={busy} onClick={advanceStatus}>
-              Marcar como {ORDER_STATUS_LABEL[next]}
-            </Button>
-          )}
-          {canOperate && automated && order.status === "PAID" && (
-            <p className="w-full text-sm text-muted-foreground">
-              Genera la guía de envío (tarjeta de abajo) para iniciar el proceso — la orden pasará a
-              &quot;En proceso&quot; automáticamente.
-            </p>
-          )}
-          {automated && (order.status === "PROCESSING" || order.status === "SHIPPED") && (
-            <p className="w-full text-sm text-muted-foreground">
-              El estatus avanza automáticamente según Estafeta (se actualiza cada ~30 min).
-            </p>
-          )}
-          {canOperate && automated && next && (
-            <div className="flex w-full flex-col gap-3 rounded-lg border border-dashed border-border p-3">
-              <p className="text-xs text-muted-foreground">
-                Solo si algo falla con Enviatodo/Estafeta y el estado no se puede actualizar solo:
-                puedes avanzarlo a mano.
-              </p>
-              {next === "SHIPPED" && (
-                <div className="flex flex-wrap gap-3">
-                  <Input
-                    value={trackingNumber}
-                    onChange={(e) => setTrackingNumber(e.target.value)}
-                    placeholder="Número de rastreo (opcional)"
-                    className="max-w-56"
-                  />
-                  <Input
-                    value={carrier}
-                    onChange={(e) => setCarrier(e.target.value)}
-                    placeholder="Paquetería (opcional)"
-                    className="max-w-56"
-                  />
-                </div>
-              )}
-              <div>
-                <Button type="button" variant="outline" disabled={busy} onClick={advanceStatus}>
-                  Marcar como {ORDER_STATUS_LABEL[next]} (manual)
-                </Button>
-              </div>
-            </div>
-          )}
-          {cancellable && (
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={busy}
-              onClick={() => setCancelDialogOpen(true)}
-            >
-              {refundOnly ? "Reembolsar" : "Cancelar orden"}
-            </Button>
-          )}
-          {canOperate && !next && !cancellable && (
-            <p className="text-sm text-muted-foreground">
-              Esta orden ya está en un estado final.
-            </p>
-          )}
-          {(order.trackingNumber || canEditTracking) && (
-            <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
-              {order.trackingNumber ? (
-                <p>
-                  Rastreo:{" "}
-                  <span className="font-medium text-foreground">{order.trackingNumber}</span>
-                  {order.carrier ? ` (${order.carrier})` : ""}
-                </p>
-              ) : (
-                <p>Este pedido se envió sin número de rastreo.</p>
-              )}
-              {canEditTracking && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setTrackingDialogOpen(true)}
-                >
-                  <Pencil />
-                  {order.trackingNumber ? "Corregir guía" : "Agregar guía"}
-                </Button>
-              )}
-            </div>
-          )}
-          {order.cancellationReason && (
-            <p className="w-full text-sm text-muted-foreground">
-              Motivo de cancelación: {order.cancellationReason}
-            </p>
-          )}
-          {order.refundedAmount > 0 && (
-            <p className="w-full text-sm text-muted-foreground">
-              Reembolsado: <span className="font-medium text-foreground">{formatCurrency(order.refundedAmount)}</span>
-              {" "}de {formatCurrency(order.total)}
-            </p>
-          )}
-        </CardContent>
-      </Card>
-      )}
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <SectionIcon icon={MapPin} index={1} />
-            <div>
-              <CardTitle>Cliente y envío</CardTitle>
-              <CardDescription className="flex flex-wrap items-center gap-2">
-                <span className="break-all">{order.email ?? "Sin correo"}</span>
-                {isGuest && (
-                  <Badge variant="secondary" title="Compró sin crear una cuenta.">
-                    Invitado
-                  </Badge>
-                )}
-              </CardDescription>
-            </div>
-          </div>
-          {(canEditEmail || canResendEmail) && (
-            <CardAction className="flex flex-wrap justify-end gap-2">
-              {canResendEmail && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="gap-1.5"
-                  disabled={resending}
-                  onClick={handleResendEmail}
-                >
-                  {resending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  Reenviar correo
-                </Button>
-              )}
-              {canEditEmail && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="gap-1.5"
-                  onClick={() => setEmailDialogOpen(true)}
-                >
-                  <Mail className="size-4" />
-                  Corregir correo
-                </Button>
-              )}
-            </CardAction>
-          )}
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          {order.shippingAddress ? (
-            <>
-              <p className="font-medium">{order.shippingAddress.fullName}</p>
-              <p className="text-muted-foreground">{order.shippingAddress.phone}</p>
-              <p className="text-muted-foreground sm:col-span-2">
-                {order.shippingAddress.street} {order.shippingAddress.extNumber}
-                {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""}
-                , {order.shippingAddress.suburb}
-              </p>
-              <p className="text-muted-foreground sm:col-span-2">
-                {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode}{" "}
-                {order.shippingAddress.postalCode}
-                {order.shippingAddress.country ? `, ${order.shippingAddress.country}` : ""}
-              </p>
-              {order.shippingAddress.reference && (
-                <p className="text-muted-foreground sm:col-span-2">
-                  Referencia: {order.shippingAddress.reference}
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-muted-foreground sm:col-span-2">
-              Sin dirección todavía: se captura cuando la clienta liquida el saldo.
-            </p>
-          )}
-          <p className="text-muted-foreground sm:col-span-2">
-            Envío: <span className="font-medium text-foreground">{order.shippingMethod ?? "Se define al liquidar"}</span>
-            {order.shippingMethodDescription ? ` — ${order.shippingMethodDescription}` : ""}
+      {!canOperate && (
+        <div className="rounded-2xl border border-chip-blue-fg/20 bg-chip-blue px-4 py-3 text-sm text-chip-blue-fg">
+          <p className="font-extrabold">Vista de Atención al cliente</p>
+          <p className="mt-0.5">
+            Consulta, reenvía el correo, deja notas y descarga la guía. No cambia estados, no cancela, no genera
+            guías ni ve devoluciones.
           </p>
-          {order.carrier && (
-            <p className="text-muted-foreground sm:col-span-2">
-              Paquetería: <span className="font-medium text-foreground">{order.carrier}</span>
-            </p>
-          )}
-          {order.notes && (
-            <p className="mt-2 text-muted-foreground sm:col-span-2">Notas: {order.notes}</p>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+      )}
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <SectionIcon icon={Truck} index={2} />
-            <div>
-              <CardTitle>Guía de envío</CardTitle>
-              <CardDescription>
-                {order.shipment
-                  ? "Generada automáticamente vía Enviatodo/Estafeta."
-                  : "Solo para métodos automatizados (ej. EXPRESS) — el estatus del proveedor se actualiza cada ~30 min."}
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {order.shipment ? (
-            <>
-              <div className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                <p className="text-muted-foreground">
-                  Paquetería: <span className="font-medium text-foreground">{order.shipment.carrier}</span>
-                </p>
-                {order.shipment.trackingId && (
-                  <p className="text-muted-foreground">
-                    Guía: <span className="font-medium text-foreground">{order.shipment.trackingId}</span>
+      {systemNotes.map((n) => (
+        <div
+          key={n.text}
+          className="rounded-2xl border border-chip-amber-fg/20 bg-chip-amber px-4 py-3 text-sm text-chip-amber-fg"
+        >
+          <p className="font-extrabold">Aviso del sistema</p>
+          <p className="mt-0.5 break-words">{n.text}</p>
+        </div>
+      ))}
+
+      <div className="grid grid-cols-1 gap-3.5 md:gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-3.5 md:gap-4">
+          {order.paymentMode === "TRANSFER" && (
+            <TransferOrderCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
+          )}
+          {stepIndex >= 0 && !transferOpen && (
+            <Card className="px-4 py-3 md:px-5">
+              <OrderProgress stepIndex={stepIndex} express={automated} />
+            </Card>
+          )}
+
+          {/* Siguiente paso */}
+          {!transferOpen && (
+          <section
+            aria-label="Siguiente paso"
+            className={cn(
+              "flex flex-col gap-2.5 rounded-2xl border px-4 py-4 md:px-5",
+              nextKind === "dark" && "border-primary bg-primary text-primary-foreground",
+              nextKind === "alert" && "border-chip-red-fg/20 bg-chip-red text-chip-red-fg",
+              nextKind === "light" && "border-border bg-card"
+            )}
+          >
+            <p className="text-[11px] font-extrabold tracking-wide uppercase opacity-80">{nextKicker}</p>
+            <h2 className="text-lg leading-snug font-black tracking-tight md:text-xl">{nextTitle}</h2>
+            {nextBody && <p className="max-w-prose text-[13px] leading-relaxed opacity-90 md:text-sm">{nextBody}</p>}
+
+            {showQuoteTools && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Select
+                    value={selectedPackageId || null}
+                    onValueChange={(v) => {
+                      setSelectedPackageId(v ?? "");
+                      setQuotes(null);
+                      setSelectedQuote(null);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 w-full bg-white text-foreground sm:w-96 md:h-9">
+                      <SelectValue placeholder="Selecciona un paquete">
+                        {(id: string) => {
+                          const pkg = packages?.find((p) => p.id === id);
+                          return pkg ? packageLabel(pkg) : "Selecciona un paquete";
+                        }}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(packages ?? []).map((pkg) => (
+                        <SelectItem key={pkg.id} value={pkg.id ?? ""}>
+                          {packageLabel(pkg)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 md:h-8 gap-1.5 border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
+                    disabled={quotesLoading || !packages}
+                    onClick={fetchQuotes}
+                  >
+                    <RefreshCw className={cn("size-4", quotesLoading && "animate-spin")} />
+                    {quotesLoading ? "Cotizando..." : quotes ? "Volver a cotizar" : "Cotizar paqueterías"}
+                  </Button>
+                </div>
+
+                {quotes && quotes.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs opacity-80">
+                      Cotizado con {quotes.length} paquetería{quotes.length === 1 ? "" : "s"}, de más barata a más
+                      cara — la clienta ya pagó el envío al comprar, esto es solo lo que cobraría Enviatodo.
+                    </p>
+                    {quotes.map((quote) => {
+                      const isSelected =
+                        selectedQuote?.providerId === quote.providerId &&
+                        selectedQuote?.providerServiceId === quote.providerServiceId;
+                      return (
+                        <button
+                          key={`${quote.providerId}-${quote.providerServiceId}`}
+                          type="button"
+                          onClick={() => setSelectedQuote(quote)}
+                          className={cn(
+                            "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-left text-sm transition-colors",
+                            isSelected
+                              ? "border-2 border-white bg-white text-primary"
+                              : "border-white/40 bg-transparent hover:bg-white/10"
+                          )}
+                        >
+                          <div>
+                            <p className="font-bold">
+                              {quote.carrier} — {quote.serviceName}
+                            </p>
+                            <p className="text-xs opacity-80">
+                              {quote.viaTransport}
+                              {quote.estimatedDate &&
+                                ` · Estimado: ${new Date(quote.estimatedDate).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}`}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-extrabold">{formatCurrency(quote.amount)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {quotes === null && (
+                  <p className="text-sm opacity-80">
+                    Cotiza primero para poder elegir la paquetería — la guía no se genera sin comparar opciones
+                    antes.
                   </p>
                 )}
-                {adminShipment?.providerServiceName && (
-                  <p className="text-muted-foreground">
-                    Servicio: <span className="font-medium text-foreground">{adminShipment.providerServiceName}</span>
+
+                {quotes && quotes.length === 0 && (
+                  <p className="text-sm opacity-80">
+                    Ninguna paquetería respondió con cotización en este momento — puedes generar la guía con la
+                    paquetería predeterminada o volver a cotizar.
                   </p>
                 )}
-                {adminShipment?.quotedAmount !== undefined && (
-                  <p className="text-muted-foreground">
-                    Costo real: <span className="font-medium text-foreground">{formatCurrency(adminShipment.quotedAmount)}</span>
-                  </p>
+
+                {quotes !== null && (
+                  <Button
+                    type="button"
+                    disabled={shipmentBusy || !packages || (quotes.length > 0 && !selectedQuote)}
+                    className={cn(primaryBtn, "w-fit")}
+                    onClick={generateShipment}
+                  >
+                    {shipmentBusy
+                      ? "Generando..."
+                      : selectedQuote
+                        ? `Generar guía con ${selectedQuote.carrier} (${formatCurrency(selectedQuote.amount)})`
+                        : "Generar guía (paquetería predeterminada)"}
+                  </Button>
                 )}
-                <p className="text-muted-foreground sm:col-span-2">
-                  Estatus de la paquetería:{" "}
-                  {order.shipment.carrierStatus ? (
-                    <Badge variant="secondary">{order.shipment.carrierStatus}</Badge>
-                  ) : (
-                    "Sin actualizaciones todavía"
-                  )}
-                  {order.shipment.carrierStatusAt &&
-                    ` — ${new Date(order.shipment.carrierStatusAt).toLocaleString("es-MX")}`}
-                </p>
               </div>
+            )}
+
+            {/* Express con guía: descargar */}
+            {automated && order.status === "PROCESSING" && canDownloadGuide && (
               <Button
                 type="button"
-                variant="outline"
-                className="w-fit gap-1.5"
+                className={cn(primaryBtn, "w-fit")}
                 disabled={labelBusy}
                 onClick={downloadLabel}
               >
                 <Download className="size-4" />
                 {labelBusy ? "Descargando..." : "Descargar guía (PDF)"}
               </Button>
-            </>
-          ) : !automated ? (
-            <p className="text-sm text-muted-foreground">
-              El método de envío de esta orden ({order.shippingMethod}) se gestiona manualmente —
-              no se genera guía automática.
-            </p>
-          ) : !canOperate ? (
-            <p className="text-sm text-muted-foreground">
-              Todavía no hay una guía generada para esta orden. La genera el equipo de operación.
-            </p>
-          ) : SHIPMENT_ELIGIBLE_STATUSES.includes(order.status) ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <Select
-                  value={selectedPackageId || null}
-                  onValueChange={(v) => {
-                    setSelectedPackageId(v ?? "");
-                    setQuotes(null);
-                    setSelectedQuote(null);
-                  }}
-                >
-                  <SelectTrigger className="w-full sm:w-80">
-                    <SelectValue placeholder="Selecciona un paquete">
-                      {(id: string) => {
-                        const pkg = packages?.find((p) => p.id === id);
-                        return pkg ? packageLabel(pkg) : "Selecciona un paquete";
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(packages ?? []).map((pkg) => (
-                      <SelectItem key={pkg.id} value={pkg.id ?? ""}>
-                        {packageLabel(pkg)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="gap-1.5"
-                  disabled={quotesLoading || !packages}
-                  onClick={fetchQuotes}
-                >
-                  <RefreshCw className={cn("size-4", quotesLoading && "animate-spin")} />
-                  {quotesLoading ? "Cotizando..." : quotes ? "Volver a cotizar" : "Cotizar paqueterías"}
-                </Button>
-              </div>
+            )}
 
-              {quotes && quotes.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    Cotizado con {quotes.length} paquetería{quotes.length === 1 ? "" : "s"}, de más barata a más cara — el comprador ya pagó el envío al momento de la compra, esto es solo lo que cobraría Enviatodo.
-                  </p>
-                  {quotes.map((quote) => {
-                    const isSelected =
-                      selectedQuote?.providerId === quote.providerId &&
-                      selectedQuote?.providerServiceId === quote.providerServiceId;
-                    return (
-                      <button
-                        key={`${quote.providerId}-${quote.providerServiceId}`}
-                        type="button"
-                        onClick={() => setSelectedQuote(quote)}
-                        className={cn(
-                          "flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors",
-                          isSelected ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"
-                        )}
-                      >
-                        <div>
-                          <p className="font-medium">
-                            {quote.carrier} — {quote.serviceName}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {quote.viaTransport}
-                            {quote.estimatedDate &&
-                              ` · Estimado: ${new Date(quote.estimatedDate).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}`}
-                          </p>
-                        </div>
-                        <span className="shrink-0 font-semibold">{formatCurrency(quote.amount)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+            {/* Estándar: marcar En proceso */}
+            {showManualAdvance && order.status === "PAID" && (
+              <Button type="button" className={cn(primaryBtn, "w-fit")} disabled={busy} onClick={advanceStatus}>
+                Marcar como {ORDER_STATUS_LABEL[next!]}
+              </Button>
+            )}
 
-              {quotes === null && (
-                <p className="text-sm text-muted-foreground">
-                  Cotiza primero para poder elegir la paquetería — la guía no se genera sin
-                  comparar opciones antes.
-                </p>
-              )}
-
-              {quotes && quotes.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  Ninguna paquetería respondió con cotización en este momento — puedes generar la
-                  guía con la paquetería predeterminada o volver a cotizar.
-                </p>
-              )}
-
-              {quotes !== null && (
-                <Button
-                  type="button"
-                  disabled={shipmentBusy || !packages || (quotes.length > 0 && !selectedQuote)}
-                  className="w-fit"
-                  onClick={generateShipment}
-                >
-                  {shipmentBusy
-                    ? "Generando..."
-                    : selectedQuote
-                      ? `Generar guía con ${selectedQuote.carrier} (${formatCurrency(selectedQuote.amount)})`
-                      : "Generar guía (paquetería predeterminada)"}
-                </Button>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Disponible una vez que la orden esté pagada.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {order.returnRequest && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <SectionIcon icon={Undo2} index={1} />
-              <div>
-                <CardTitle>Solicitud de devolución</CardTitle>
-                <CardDescription>
-                  El comprador la mandó el {new Date(order.returnRequest.createdAt).toLocaleString("es-MX")}.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Badge
-                variant={
-                  order.returnRequest.status === "REJECTED"
-                    ? "destructive"
-                    : order.returnRequest.status === "APPROVED"
-                      ? "default"
-                      : "secondary"
-                }
-              >
-                {RETURN_REQUEST_STATUS_LABEL[order.returnRequest.status]}
-              </Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Motivo: <span className="text-foreground">{order.returnRequest.reason}</span>
-            </p>
-
-            {order.returnRequest.status === "PENDING" ? (
-              canOperate ? (
+            {/* Estándar: capturar número y marcar Enviada */}
+            {showManualAdvance && next === "SHIPPED" && (
+              <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap gap-3">
-                  <Button type="button" onClick={() => setApproveReturnDialogOpen(true)} disabled={busy}>
-                    Aprobar (reembolsar)
+                  <Input
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
+                    placeholder="Número de rastreo (opcional)"
+                    aria-label="Número de rastreo"
+                    className={cn(nextInput, "h-10 md:h-9")}
+                  />
+                  <Input
+                    value={carrier}
+                    onChange={(e) => setCarrier(e.target.value)}
+                    placeholder="Paquetería (ej. Correos de México)"
+                    aria-label="Paquetería"
+                    className={cn(nextInput, "h-10 md:h-9")}
+                  />
+                </div>
+                <Button type="button" className={cn(primaryBtn, "w-fit")} disabled={busy} onClick={advanceStatus}>
+                  Marcar como {ORDER_STATUS_LABEL.SHIPPED}
+                </Button>
+              </div>
+            )}
+
+            {/* Estándar enviada: entregada es opcional */}
+            {showManualAdvance && next === "DELIVERED" && !pendingReturn && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 md:h-8 w-fit"
+                disabled={busy}
+                onClick={advanceStatus}
+              >
+                Marcar como Entregada (opcional)
+              </Button>
+            )}
+
+            {/* Express: respaldo manual si algo falla con Enviatodo/Estafeta */}
+            {manualFallback && next && (
+              <details className="group text-[13px]">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold opacity-80 hover:opacity-100 [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+                  Solo si algo falla con Enviatodo o Estafeta
+                </summary>
+                <div className="mt-2 flex flex-col gap-3 border-t border-current/20 pt-3">
+                  <p className="opacity-80">Pide confirmación antes de cambiar el estado a mano.</p>
+                  {next === "SHIPPED" && (
+                    <div className="flex flex-wrap gap-3">
+                      <Input
+                        value={trackingNumber}
+                        onChange={(e) => setTrackingNumber(e.target.value)}
+                        placeholder="Número de rastreo (opcional)"
+                        aria-label="Número de rastreo"
+                        className={cn(nextInput, "h-10 md:h-9")}
+                      />
+                      <Input
+                        value={carrier}
+                        onChange={(e) => setCarrier(e.target.value)}
+                        placeholder="Paquetería (opcional)"
+                        aria-label="Paquetería"
+                        className={cn(nextInput, "h-10 md:h-9")}
+                      />
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={cn(
+                      "h-9 md:h-8 w-fit",
+                      onDark && "border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
+                    )}
+                    disabled={busy}
+                    onClick={advanceStatus}
+                  >
+                    Marcar como {ORDER_STATUS_LABEL[next]} (manual)
                   </Button>
-                  <Button type="button" variant="outline" onClick={handleRejectReturn} disabled={busy}>
-                    Rechazar
+                </div>
+              </details>
+            )}
+          </section>
+          )}
+
+          {/* Artículos */}
+          <SectionCard
+            title="Artículos"
+            subtitle={order.couponCode ? `Cupón aplicado: ${order.couponCode}` : "Sin cupón aplicado."}
+          >
+            <ul className="flex flex-col divide-y divide-border rounded-xl border border-border md:hidden">
+              {order.items.map((item) => (
+                <li key={item.id} className="flex gap-3 p-3">
+                  <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+                    {item.productImage && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.productImage} alt={item.productName} className="h-full w-full object-cover" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="leading-snug font-bold">
+                      {item.productName}
+                      {item.madeToOrder && (
+                        <StatusChip tone="plum" className="ml-2 px-2 py-0 align-middle text-[11px]">
+                          Sobre pedido
+                        </StatusChip>
+                      )}
+                    </p>
+                    <div className="mt-0.5 text-xs text-muted-foreground">{renderItemVariant(item)}</div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-3 text-[13px]">
+                      <span className="text-muted-foreground">
+                        {item.quantity} × {formatCurrency(item.unitFinalPrice)}
+                      </span>
+                      <span className="font-bold">{formatCurrency(item.lineTotal)}</span>
+                    </div>
+                    {renderChangeSize(item)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="w-14"></TableHead>
+                    <TableHead>Producto</TableHead>
+                    <TableHead>Talla</TableHead>
+                    <TableHead>Cant.</TableHead>
+                    <TableHead>Precio</TableHead>
+                    <TableHead className="text-right">Subtotal</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {order.items.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell>
+                        <div className="relative size-11 overflow-hidden rounded-lg bg-muted">
+                          {item.productImage && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.productImage}
+                              alt={item.productName}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-bold">
+                        {item.productName}
+                        {item.madeToOrder && (
+                          <StatusChip tone="plum" className="ml-2 px-2 py-0 align-middle text-[11px]">
+                            Sobre pedido
+                          </StatusChip>
+                        )}
+                        {item.productSku && (
+                          <div className="text-xs font-normal text-muted-foreground">SKU {item.productSku}</div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {renderItemVariant(item)}
+                        {renderChangeSize(item)}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{item.quantity}</TableCell>
+                      <TableCell>{formatCurrency(item.unitFinalPrice)}</TableCell>
+                      <TableCell className="text-right font-bold">{formatCurrency(item.lineTotal)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </SectionCard>
+
+          {/* Solicitud de devolución */}
+          {order.returnRequest && canOperate && (
+            <SectionCard
+              title="Solicitud de devolución"
+              subtitle={`La clienta la mandó el ${formatWhen(order.returnRequest.createdAt)}`}
+              action={
+                <StatusChip
+                  tone={
+                    order.returnRequest.status === "PENDING"
+                      ? "red"
+                      : order.returnRequest.status === "APPROVED"
+                        ? "green"
+                        : "neutral"
+                  }
+                >
+                  {order.returnRequest.status === "PENDING"
+                    ? "Por responder"
+                    : order.returnRequest.status === "APPROVED"
+                      ? "Aprobada y reembolsada"
+                      : RETURN_REQUEST_STATUS_LABEL[order.returnRequest.status]}
+                </StatusChip>
+              }
+            >
+              <p className="rounded-xl bg-muted/50 px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                {order.returnRequest.reason}
+              </p>
+
+              {order.returnRequest.status === "PENDING" ? (
+                <div className="flex flex-wrap gap-3">
+                  <Button type="button" className="h-9 md:h-8 gap-1.5" onClick={() => setApproveReturnDialogOpen(true)} disabled={busy}>
+                    <Undo2 className="size-4" />
+                    Aprobar y reembolsar
+                  </Button>
+                  <Button type="button" variant="outline" className="h-9 md:h-8" onClick={handleRejectReturn} disabled={busy}>
+                    Rechazar (la clienta recibe el motivo)
                   </Button>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  Pendiente: la revisa el equipo de operación.
-                </p>
-              )
-            ) : (
-              <div className="text-sm text-muted-foreground">
-                {order.returnRequest.resolutionNote && (
-                  <p>Nota: {order.returnRequest.resolutionNote}</p>
-                )}
-                {order.returnRequest.refundMode && (
-                  <p>Modo de reembolso: {REFUND_MODE_LABEL[order.returnRequest.refundMode]}</p>
-                )}
-                {order.returnRequest.resolvedAt && (
-                  <p>Resuelta el {new Date(order.returnRequest.resolvedAt).toLocaleString("es-MX")}.</p>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <SectionIcon icon={Receipt} index={0} />
-            <div>
-              <CardTitle>Artículos</CardTitle>
-              <CardDescription>
-                {order.couponCode ? `Cupón aplicado: ${order.couponCode}` : "Sin cupón aplicado."}
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-14"></TableHead>
-                  <TableHead>Producto</TableHead>
-                  <TableHead>Talla</TableHead>
-                  <TableHead>Cant.</TableHead>
-                  <TableHead>Precio</TableHead>
-                  <TableHead>Subtotal</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {order.items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      <div className="relative size-10 overflow-hidden rounded-md bg-muted">
-                        {item.productImage && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.productImage}
-                            alt={item.productName}
-                            className="h-full w-full object-cover"
-                          />
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {item.productName}
-                      {item.madeToOrder && (
-                        <Badge variant="secondary" className="ml-2 align-middle">
-                          Sobre pedido
-                        </Badge>
-                      )}
-                      <div className="text-xs font-normal text-muted-foreground">
-                        {item.productSku}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {item.selections && item.selections.length > 0 ? (
-                        <div className="flex flex-col gap-0.5">
-                          {item.selections.map((selection) => (
-                            <span key={selection.id} className="text-xs whitespace-nowrap">
-                              {selection.componentName}: {selection.size}
-                              {selection.color ? ` (${selection.color})` : ""}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <>
-                          {item.size}
-                          {item.color ? ` (${item.color})` : ""}
-                        </>
-                      )}
-                      {canOperate && item.madeToOrder && VARIANT_CHANGE_ELIGIBLE_STATUSES.includes(order.status) && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          className="mt-1.5 flex"
-                          onClick={() => setVariantItem(item)}
-                        >
-                          <Pencil className="size-3" />
-                          Cambiar talla
-                        </Button>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{item.quantity}</TableCell>
-                    <TableCell>{formatCurrency(item.unitFinalPrice)}</TableCell>
-                    <TableCell>{formatCurrency(item.lineTotal)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <div className="ml-auto flex w-full max-w-56 flex-col gap-1 text-sm">
-            <div className="flex justify-between text-muted-foreground">
-              <span>Subtotal</span>
-              <span>{formatCurrency(order.subtotal)}</span>
-            </div>
-            {order.discountTotal > 0 && (
-              <div className="flex justify-between text-muted-foreground">
-                <span>Descuento</span>
-                <span>-{formatCurrency(order.discountTotal)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-muted-foreground">
-              <span>Envío</span>
-              <span>{formatCurrency(order.shippingTotal)}</span>
-            </div>
-            <div className="flex justify-between border-t border-border pt-1 font-medium">
-              <span>Total</span>
-              <span>{formatCurrency(order.total)}</span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <SectionIcon icon={StickyNote} index={1} />
-            <div>
-              <CardTitle>Notas internas</CardTitle>
-              <CardDescription>
-                Solo la ve el equipo — nunca el comprador. Útil para detalles de elaboración
-                (ej. una petición especial que dio el cliente por teléfono).
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <Textarea
-            value={adminNotesDraft}
-            onChange={(e) => setAdminNotesDraft(e.target.value)}
-            placeholder="Sin notas todavía..."
-            rows={4}
-          />
-          {order.adminNotesUpdatedAt && (
-            <p className="text-xs text-muted-foreground">
-              Última edición: {new Date(order.adminNotesUpdatedAt).toLocaleString("es-MX")}
-            </p>
+                <div className="text-sm text-muted-foreground">
+                  {order.returnRequest.resolutionNote && <p>Respuesta: {order.returnRequest.resolutionNote}</p>}
+                  {order.returnRequest.refundMode && (
+                    <p>
+                      Reembolso: {REFUND_MODE_LABEL[order.returnRequest.refundMode]}
+                      {order.returnRequest.refundedAmount
+                        ? ` · ${formatCurrency(order.returnRequest.refundedAmount)}`
+                        : ""}
+                    </p>
+                  )}
+                  {order.returnRequest.resolvedAt && <p>Resuelta el {formatWhen(order.returnRequest.resolvedAt)}</p>}
+                </div>
+              )}
+            </SectionCard>
           )}
-          <div className="flex items-center justify-end gap-3">
+
+          {/* Guía de envío */}
+          <SectionCard
+            title="Guía de envío"
+            subtitle={
+              order.shipment
+                ? "Generada automáticamente vía Enviatodo/Estafeta."
+                : automated
+                  ? "El estatus de la paquetería se actualiza cada ~30 min."
+                  : "Envío Estándar: el número se captura a mano."
+            }
+          >
+            {order.shipment ? (
+              <>
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="inline text-muted-foreground">Paquetería: </dt>
+                    <dd className="inline font-bold">{order.shipment.carrier}</dd>
+                  </div>
+                  {order.shipment.trackingId && (
+                    <div>
+                      <dt className="inline text-muted-foreground">Número: </dt>
+                      <dd className="inline font-bold">{order.shipment.trackingId}</dd>
+                    </div>
+                  )}
+                  {adminShipment?.providerServiceName && (
+                    <div>
+                      <dt className="inline text-muted-foreground">Servicio: </dt>
+                      <dd className="inline font-bold">{adminShipment.providerServiceName}</dd>
+                    </div>
+                  )}
+                  {adminShipment?.quotedAmount !== undefined && (
+                    <div>
+                      <dt className="inline text-muted-foreground">Costo real: </dt>
+                      <dd className="inline font-bold">{formatCurrency(adminShipment.quotedAmount)}</dd>
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
+                    <dt className="inline text-muted-foreground">Estatus de la paquetería: </dt>
+                    <dd className="inline">
+                      {order.shipment.carrierStatus ? (
+                        <StatusChip tone="blue" className="px-2.5 py-0.5 text-xs">
+                          {order.shipment.carrierStatus}
+                        </StatusChip>
+                      ) : (
+                        "Sin actualizaciones todavía"
+                      )}
+                      {order.shipment.carrierStatusAt && (
+                        <span className="text-muted-foreground"> — {formatWhen(order.shipment.carrierStatusAt)}</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 md:h-8 w-fit gap-1.5"
+                  disabled={labelBusy}
+                  onClick={downloadLabel}
+                >
+                  <Download className="size-4" />
+                  {labelBusy ? "Descargando..." : "Descargar guía (PDF)"}
+                </Button>
+              </>
+            ) : !automated && (order.status === "SHIPPED" || order.status === "DELIVERED") ? (
+              <>
+                {order.trackingNumber ? (
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="inline text-muted-foreground">Paquetería: </dt>
+                      <dd className="inline font-bold">{order.carrier ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline text-muted-foreground">Número: </dt>
+                      <dd className="inline font-bold">{order.trackingNumber}</dd>
+                    </div>
+                    <div className="sm:col-span-2 text-muted-foreground">No se consulta: es manual.</div>
+                  </dl>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Este pedido se envió sin número de rastreo.</p>
+                )}
+                {canEditTracking && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 md:h-8 w-fit gap-1.5"
+                    onClick={() => setTrackingDialogOpen(true)}
+                  >
+                    <Pencil className="size-4" />
+                    {order.trackingNumber ? "Corregir guía" : "Agregar guía"}
+                  </Button>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {unpaid
+                  ? "La guía queda disponible al pagar."
+                  : off
+                    ? "No se generó guía para esta orden."
+                    : !automated
+                      ? "Envío Estándar: no hay guía automática. El número se captura al marcarla como Enviada."
+                      : !canOperate
+                        ? "Todavía no hay guía. La genera el equipo de operación."
+                        : "Todavía no hay guía. Se cotiza y se genera en la tarjeta de “Siguiente paso”."}
+              </p>
+            )}
+          </SectionCard>
+
+          {/* Notas internas */}
+          <SectionCard
+            title="Notas internas"
+            subtitle="Solo las ve el equipo, nunca la compradora. Por ejemplo, una petición que dio por teléfono."
+            action={
+              notesDirty ? (
+                <span className="text-xs font-bold text-chip-amber-fg">Sin guardar</span>
+              ) : order.adminNotesUpdatedAt ? (
+                <span className="text-xs text-muted-foreground">
+                  Última edición: {formatWhen(order.adminNotesUpdatedAt)}
+                </span>
+              ) : undefined
+            }
+          >
+            <Textarea
+              value={adminNotesDraft}
+              onChange={(e) => setAdminNotesDraft(e.target.value)}
+              placeholder="Sin notas todavía..."
+              aria-label="Nota interna"
+              rows={3}
+            />
+            {notesDirty && (
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 md:h-8"
+                disabled={savingNotes}
+                onClick={() => setAdminNotesDraft(order.adminNotes ?? "")}
+              >
+                Descartar
+              </Button>
+              <Button
+                type="button"
+                className="h-9 md:h-8"
+                disabled={savingNotes}
+                onClick={() => void handleSaveAdminNotes()}
+              >
+                {savingNotes ? "Guardando..." : "Guardar nota"}
+              </Button>
+            </div>
+            )}
+          </SectionCard>
+
+          {/* Todo lo que ha pasado */}
+          <SectionCard
+            title="Todo lo que ha pasado"
+            subtitle="Reúne el pago, la guía, la devolución, los cambios de talla, de correo y de guía, y los correos reenviados."
+          >
+            <OrderTimeline events={timeline} />
+          </SectionCard>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6">
+          {/* Clienta */}
+          <SectionCard title="Clienta">
+            <div className="flex flex-col gap-1 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-extrabold">{order.shippingAddress?.fullName ?? order.customerName ?? "—"}</p>
+                <StatusChip tone="neutral" className="px-2.5 py-0 text-[11px]">
+                  {isGuest ? "Invitada" : "Registrada"}
+                </StatusChip>
+              </div>
+              <p className="break-all text-muted-foreground">{order.email ?? "Sin correo"}</p>
+              <p className="text-muted-foreground">{order.shippingAddress?.phone ?? "—"}</p>
+              {buyerNotes.length > 0 && (
+                <p className="mt-2 rounded-xl bg-muted/50 px-3 py-2 text-muted-foreground">
+                  <span className="font-bold text-foreground">Nota de la clienta: </span>
+                  {buyerNotes.map((n) => n.text).join(" ")}
+                </p>
+              )}
+            </div>
+            {(canEditEmail || canResendEmail) && (
+              <div className="flex flex-col gap-2">
+                {canResendEmail && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 md:h-8 justify-start gap-1.5"
+                    disabled={resending}
+                    onClick={handleResendEmail}
+                  >
+                    {resending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                    Reenviar correo
+                    <span className="ml-auto text-xs font-normal text-muted-foreground">«{resendEmailLabel}»</span>
+                  </Button>
+                )}
+                {canEditEmail && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 md:h-8 justify-start gap-1.5"
+                    onClick={() => setEmailDialogOpen(true)}
+                  >
+                    <Mail className="size-4" />
+                    Corregir correo
+                  </Button>
+                )}
+              </div>
+            )}
+            {unpaid && (
+              <p className="text-xs text-muted-foreground">Mientras no pague no hay correo que reenviar.</p>
+            )}
+          </SectionCard>
+
+          {/* Envío a */}
+          {order.shippingAddress ? (
+          <SectionCard title="Envío a">
+            <div className="flex flex-col gap-0.5 text-sm">
+              <p>
+                {order.shippingAddress.street} {order.shippingAddress.extNumber}
+                {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""},{" "}
+                {order.shippingAddress.suburb}
+              </p>
+              <p className="text-muted-foreground">
+                {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode} · CP{" "}
+                {order.shippingAddress.postalCode}
+                {order.shippingAddress.country ? ` · ${order.shippingAddress.country}` : ""}
+              </p>
+              {order.shippingAddress.reference && (
+                <p className="text-muted-foreground">Referencia: {order.shippingAddress.reference}</p>
+              )}
+            </div>
+            <Button type="button" variant="outline" className="h-9 md:h-8 w-fit gap-1.5" onClick={copyAddress}>
+              <Copy className="size-4" />
+              Copiar dirección
+            </Button>
+            <div className="border-t border-border pt-3 text-sm">
+              <p className="font-bold">Método {order.shippingMethod}</p>
+              {order.shippingMethodDescription && (
+                <p className="text-muted-foreground">{order.shippingMethodDescription}</p>
+              )}
+            </div>
+          </SectionCard>
+          ) : (
+            <SectionCard title="Envío a">
+              <p className="text-sm text-muted-foreground">
+                Aún sin dirección de envío (se captura al liquidar el saldo).
+              </p>
+            </SectionCard>
+          )}
+
+          {/* Pago */}
+          <SectionCard title="Pago">
+            {paid ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip tone="green">Pago confirmado</StatusChip>
+                {order.paidAt && <span className="text-xs text-muted-foreground">{formatWhen(order.paidAt)}</span>}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <div>
+                  <StatusChip tone="red">Sin pagar</StatusChip>
+                </div>
+                {notesInfo.lastPaymentFailed && (
+                  <p className="text-xs text-muted-foreground">El último intento de pago fue rechazado.</p>
+                )}
+              </div>
+            )}
+            <dl className="flex flex-col gap-1.5 text-sm">
+              <div className="flex justify-between text-muted-foreground">
+                <dt>Subtotal</dt>
+                <dd>{formatCurrency(order.subtotal)}</dd>
+              </div>
+              {order.discountTotal > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Descuento{order.couponCode ? ` · cupón ${order.couponCode}` : ""}</dt>
+                  <dd>-{formatCurrency(order.discountTotal)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between text-muted-foreground">
+                <dt>Envío {shippingKindLabel(order)}</dt>
+                <dd>{formatCurrency(order.shippingTotal)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-border pt-2 text-base font-black">
+                <dt>{paid ? "Total pagado" : "Total por pagar"}</dt>
+                <dd>{formatCurrency(order.total)}</dd>
+              </div>
+              {order.refundedAmount > 0 && (
+                <div className="flex justify-between text-chip-red-fg">
+                  <dt>Reembolsado</dt>
+                  <dd>
+                    {formatCurrency(order.refundedAmount)} de {formatCurrency(order.total)}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {cancellable && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 md:h-8 border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                disabled={busy}
+                onClick={() => setCancelDialogOpen(true)}
+              >
+                {cancelLabel}
+              </Button>
+            )}
+          </SectionCard>
+
+          <StatusGuideCard />
+        </aside>
+      </div>
+
+      {/* Hay una nota sin guardar y se quiere pasar a otra orden */}
+      <Dialog open={pendingNav !== null} onOpenChange={(open) => !open && setPendingNav(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tienes una nota sin guardar en este pedido</DialogTitle>
+            <DialogDescription>
+              Si pasas a otro pedido sin guardarla, se pierde.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-9 md:h-8" onClick={() => setPendingNav(null)}>
+              Quedarme
+            </Button>
             <Button
               type="button"
               variant="outline"
-              disabled={savingNotes || adminNotesDraft === (order.adminNotes ?? "")}
-              onClick={() => setAdminNotesDraft(order.adminNotes ?? "")}
+              className="h-9 md:h-8"
+              onClick={() => {
+                const target = pendingNav;
+                setPendingNav(null);
+                if (target) router.push(`/ordenes/${target}`);
+              }}
             >
-              Descartar
+              Pasar sin guardar
             </Button>
-            <Button
-              type="button"
-              disabled={savingNotes || adminNotesDraft === (order.adminNotes ?? "")}
-              onClick={handleSaveAdminNotes}
-            >
-              {savingNotes ? "Guardando..." : "Guardar nota"}
+            <Button type="button" className="h-9 md:h-8" disabled={savingNotes} onClick={saveAndGo}>
+              {savingNotes ? "Guardando..." : "Guardar y pasar"}
             </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {order.variantChanges && order.variantChanges.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <SectionIcon icon={History} index={2} />
-              <div>
-                <CardTitle>Cambios de talla</CardTitle>
-                <CardDescription>
-                  Bitácora de correcciones hechas a esta orden — la clienta solo ve la talla final.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {order.variantChanges.map((change) => {
-              const itemName =
-                order.items.find((i) => i.id === change.orderItemId)?.productName ?? "Artículo";
-              const describe = (size?: string | null, color?: string | null) =>
-                `${size ?? "—"}${color ? ` (${color})` : ""}`;
-              return (
-                <div key={change.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                  <p className="font-medium">
-                    {itemName}
-                    {change.componentName ? ` — ${change.componentName}` : ""}:{" "}
-                    {describe(change.previousSize, change.previousColor)} →{" "}
-                    {describe(change.newSize, change.newColor)}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{change.reason}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {new Date(change.createdAt).toLocaleString("es-MX")}
-                  </p>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-      )}
-
-      {order.emailChanges && order.emailChanges.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <SectionIcon icon={Mail} index={0} />
-              <div>
-                <CardTitle>Historial de correo</CardTitle>
-                <CardDescription>
-                  Correcciones del correo del comprador — el correo anterior ya no sirve para
-                  rastrear la orden.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {order.emailChanges.map((change) => (
-              <div key={change.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                <p className="font-medium break-all">
-                  {change.previousEmail} → {change.newEmail}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{change.reason}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {new Date(change.createdAt).toLocaleString("es-MX")}
-                </p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {order.trackingChanges && order.trackingChanges.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <SectionIcon icon={Truck} index={2} />
-              <div>
-                <CardTitle>Historial de guía</CardTitle>
-                <CardDescription>
-                  Correcciones del número de guía — el cliente ve siempre la más reciente.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {order.trackingChanges.map((change) => (
-              <div key={change.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                <p className="font-medium break-all">
-                  {change.previousTrackingNumber ?? "Sin guía"} → {change.newTrackingNumber}
-                </p>
-                {change.previousCarrier !== change.newCarrier && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Paquetería: {change.previousCarrier ?? "—"} → {change.newCarrier ?? "—"}
-                  </p>
-                )}
-                <p className="mt-0.5 text-xs text-muted-foreground">{change.reason}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {new Date(change.createdAt).toLocaleString("es-MX")}
-                </p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {order.emailResends && order.emailResends.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <SectionIcon icon={Send} index={3} />
-              <div>
-                <CardTitle>Reenvíos de correo</CardTitle>
-                <CardDescription>
-                  Cada vez que se reenvió al cliente el correo del estatus del pedido.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {order.emailResends.map((resend) => (
-              <div key={resend.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                <p className="font-medium">
-                  Correo «{RESEND_TEMPLATE_LABEL[resend.templateKey] ?? resend.templateKey}»
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground break-all">
-                  Enviado a {resend.sentTo}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {new Date(resend.createdAt).toLocaleString("es-MX")}
-                </p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-      </div>
-
-      <aside className="lg:sticky lg:top-6">
-        <StatusGuideCard />
-      </aside>
-      </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {variantItem && (
         <ChangeVariantDialog
@@ -1389,4 +1638,10 @@ export default function OrderDetailPage() {
       />
     </div>
   );
+}
+
+export default function OrderDetailPage() {
+  const params = useParams<{ id: string }>();
+  // `key` reinicia todo el estado (notas, cotizaciones, diálogos) al pasar de una orden a otra con las flechas.
+  return <OrderDetail key={params.id} orderId={params.id} />;
 }

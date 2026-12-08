@@ -28,6 +28,12 @@ export interface CancelOrderOptions {
 export interface OrderService {
   getOrders(): Promise<ApiOrder[]>;
   getOrder(id: string): Promise<ApiOrder>;
+  /**
+   * Las órdenes de una clienta, de cualquier estatus: las que llevan su correo y,
+   * si tiene cuenta, las de su `userId` — para ver su historial de compras. Una
+   * sola página (100): ninguna clienta se acerca a eso.
+   */
+  getOrdersByCustomer(email: string, userId?: string): Promise<ApiOrder[]>;
   updateOrderStatus(
     id: string,
     status: OrderStatus,
@@ -62,8 +68,10 @@ export interface OrderService {
   downloadShipmentLabel(id: string): Promise<Blob>;
   /** Detalle admin de la guía activa (costo real y paquetería elegida) — más ancho que `ApiOrder.shipment`, que es lo que ve el comprador. */
   getAdminShipment(id: string): Promise<ApiAdminOrderShipment>;
-  /** Órdenes con una solicitud de devolución en el estatus dado — típicamente `PENDING`, sin resolver. */
+  /** Todas las órdenes con una solicitud de devolución en el estatus dado — típicamente `PENDING`, sin resolver. Sin el motivo ni la fecha: eso solo viene en `getOrder`. */
   getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]>;
+  /** Cuántas órdenes tienen una solicitud en ese estatus — una sola llamada ligera (`limit=1`), para el aviso del menú. */
+  countReturnRequests(status: ReturnRequestStatus): Promise<number>;
   /** Rechaza la solicitud de devolución pendiente de la orden sin reembolsar nada. */
   rejectReturnRequest(id: string, reason: string): Promise<ApiOrder>;
   /**
@@ -202,6 +210,22 @@ export class RestOrderService implements OrderService {
     return apiFetch<ApiOrder>(`/v1/orders/${id}`);
   }
 
+  async getOrdersByCustomer(email: string, userId?: string): Promise<ApiOrder[]> {
+    const wanted = email.trim().toLowerCase();
+    const [byEmail, byUser] = await Promise.all([
+      apiFetch<PaginatedResult<ApiOrder>>(`/v1/orders?email=${encodeURIComponent(email.trim())}&limit=100&page=1`),
+      userId
+        ? apiFetch<PaginatedResult<ApiOrder>>(`/v1/orders?userId=${encodeURIComponent(userId)}&limit=100&page=1`)
+        : Promise.resolve(null),
+    ]);
+    // `email` es una búsqueda parcial (ILIKE) en la API: «ana@x.com» también trae
+    // «mariana@x.com». Aquí se afina a coincidencia exacta; lo de `userId` ya es exacto.
+    const merged = new Map<string, ApiOrder>();
+    for (const o of byEmail.items) if ((o.email ?? "").toLowerCase() === wanted) merged.set(o.id, o);
+    for (const o of byUser?.items ?? []) merged.set(o.id, o);
+    return [...merged.values()];
+  }
+
   async updateOrderStatus(
     id: string,
     status: OrderStatus,
@@ -254,11 +278,30 @@ export class RestOrderService implements OrderService {
     return apiFetch<ApiAdminOrderShipment>(`/v1/orders/${id}/shipment`);
   }
 
-  async getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]> {
+  async countReturnRequests(status: ReturnRequestStatus): Promise<number> {
     const result = await apiFetch<PaginatedResult<ApiOrder>>(
-      `/v1/orders?returnRequestStatus=${status}&limit=100`
+      `/v1/orders?returnRequestStatus=${status}&limit=1`
     );
-    return result.items;
+    return result.total;
+  }
+
+  async getReturnRequests(status: ReturnRequestStatus): Promise<ApiOrder[]> {
+    // Todas las páginas (antes solo la primera, de 100): el historial de
+    // devoluciones resueltas puede pasar de eso con el tiempo.
+    const PAGE_LIMIT = 100;
+    const first = await apiFetch<PaginatedResult<ApiOrder>>(
+      `/v1/orders?returnRequestStatus=${status}&limit=${PAGE_LIMIT}&page=1`
+    );
+    if (first.totalPages <= 1) return first.items;
+
+    const restPages = await Promise.all(
+      Array.from({ length: first.totalPages - 1 }, (_, i) =>
+        apiFetch<PaginatedResult<ApiOrder>>(
+          `/v1/orders?returnRequestStatus=${status}&limit=${PAGE_LIMIT}&page=${i + 2}`
+        )
+      )
+    );
+    return [...first.items, ...restPages.flatMap((page) => page.items)];
   }
 
   async rejectReturnRequest(id: string, reason: string): Promise<ApiOrder> {

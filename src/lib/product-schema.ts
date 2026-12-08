@@ -50,7 +50,6 @@ const productFieldsSchema = z.object({
    * no depender de la inferencia por `stock` omitido.
    */
   madeToOrder: z.boolean(),
-  tagIds: z.array(z.string()),
   /** Solo se usa (y valida) si la categoría elegida es `SIMPLE` — ver `components`. */
   variants: z
     .array(productVariantSchema)
@@ -62,6 +61,9 @@ const productFieldsSchema = z.object({
    */
   components: z.array(productComponentSchema),
 });
+
+/** Los campos que comparten el formulario de «Nuevo producto» y el de editar. */
+export type ProductBaseValues = z.infer<typeof productFieldsSchema>;
 
 export const productFormSchema = productFieldsSchema.extend({
   images: z.array(z.instanceof(File)).min(1, "Agrega al menos una imagen"),
@@ -82,12 +84,22 @@ export const defaultProductFormValues: ProductFormValues = {
   // obligar a tildarlo en cada producto nuevo; el admin lo desmarca cuando
   // sí hay inventario real que rastrear.
   madeToOrder: true,
-  tagIds: [],
   images: [],
   video: null,
   variants: commonSizes.map((size) => ({ size, color: "", stock: 0, soldOut: false })),
   components: [],
 };
+
+/**
+ * Las dos prendas con las que arranca un set nuevo — el admin las renombra o
+ * agrega otras; así no empieza con la sección vacía.
+ */
+export function defaultSetComponents(): ProductBaseValues["components"] {
+  return ["Top", "Parte de abajo"].map((name) => ({
+    name,
+    variants: commonSizes.map((size) => ({ size, color: "", stock: 0, soldOut: false })),
+  }));
+}
 
 /**
  * Editing a product never touches images through this form — those go

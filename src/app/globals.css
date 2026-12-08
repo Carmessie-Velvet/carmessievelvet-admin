@@ -37,6 +37,20 @@
   --color-primary: var(--primary);
   --color-velvet-light: var(--velvet-light);
   --color-sand: var(--sand);
+  --color-ink: var(--ink);
+  --color-line: var(--line);
+  --color-chip-amber: #fdf0d8;
+  --color-chip-amber-fg: #7a4900;
+  --color-chip-red: #fde7e4;
+  --color-chip-red-fg: #a3231a;
+  --color-chip-green: #e4f3e9;
+  --color-chip-green-fg: #1f6b3f;
+  --color-chip-blue: #e6eefb;
+  --color-chip-blue-fg: #23538f;
+  --color-chip-plum: #f3e6ee;
+  --color-chip-plum-fg: #6a1f45;
+  --color-chip-neutral: #efeae8;
+  --color-chip-neutral-fg: #4f4348;
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -51,59 +65,49 @@
 }
 
 :root {
-  /* Fondo tostado suave (no blanco puro) para que las cards blancas resalten
-     encima — mismo truco visual que la referencia (sidebar/cards blancas
-     sobre un fondo crema), aplicado con nuestros propios tonos: es el mismo
-     tinte cálido de --sand, muy aclarado, no un tono nuevo inventado. */
-  --background: oklch(0.98 0.006 55);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  /* Diseño nuevo del admin (rediseño 2026-12): fondo crema cálido, tarjetas
+     blancas con borde fino, texto "tinta" y un menú lateral color vino. */
+  --background: #f6f1ee;
+  --foreground: #231a1d;
+  --ink: #231a1d;
+  --line: #d9ccc5;
+  --card: #ffffff;
+  --card-foreground: #231a1d;
+  --popover: #ffffff;
+  --popover-foreground: #231a1d;
   --primary: #4b1530;
-  --primary-foreground: oklch(0.985 0 0);
+  --primary-foreground: #ffffff;
   /* Segundo y tercer tono de marca — mismos hex exactos que
      carmessievelvet-web (--color-velvet-light/--color-sand en su
-     globals.css), no colores nuevos inventados para el admin. Solo se usan
-     como acento decorativo en gráficas/badges del dashboard — `--primary`
-     sigue siendo el único acento en botones/links/estados. */
+     globals.css). `--primary` sigue siendo el único acento en
+     botones/links/estados. */
   --velvet-light: #8c4a63;
   --sand: #dccfbf;
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --secondary: #efeae8;
+  --secondary-foreground: #4f4348;
+  --muted: #efeae8;
+  --muted-foreground: #6b5d63;
+  --accent: #f3e6ee;
+  --accent-foreground: #4b1530;
+  --destructive: #c4332a;
+  --border: #eae1dc;
+  --input: #d9ccc5;
   --ring: #4b1530;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  /* 0.5rem -> 0.65rem: pedido explícito de la clienta de un admin "más
-     vistoso" — todo lo que deriva de este token (radius-sm..4xl arriba) se
-     redondea un poco más en toda la app, sin tocar cada componente. */
+  --chart-1: #4b1530;
+  --chart-2: #8c4a63;
+  --chart-3: #dccfbf;
+  --chart-4: #6b5d63;
+  --chart-5: #231a1d;
   --radius: 0.65rem;
-  /* Sidebar clara (blanco puro, igual que las cards) en vez del sidebar
-     oscuro por defecto de shadcn — pedido explícito: que el nav de la
-     izquierda se vea como el de la referencia (blanco, ítem activo como
-     pastilla sólida), con nuestros colores en vez de naranja. La pastilla
-     activa en sí se pinta directo en AppSidebar.tsx con bg-primary (no con
-     --sidebar-accent) para no confundirla con el hover normal — estas
-     variables solo cubren el hover suave y el texto inactivo. */
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: var(--muted-foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.96 0.006 55);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: oklch(0.93 0.006 55);
-  --sidebar-ring: var(--primary);
+  /* Menú lateral vino con el ítem activo en blanco, como en el diseño. */
+  --sidebar: #351023;
+  --sidebar-foreground: #eddfe5;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #4b1530;
+  --sidebar-accent: #4b1b34;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #5a2744;
+  --sidebar-ring: #ffffff;
 }
 
 .dark {
