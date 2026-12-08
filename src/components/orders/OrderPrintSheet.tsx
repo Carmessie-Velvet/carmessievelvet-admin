@@ -33,6 +33,14 @@ export function OrderPrintSheet({
   className?: string;
 }) {
   const address = order.shippingAddress;
+  // Sin dirección no hay nada que enviar todavía (pedido apartado sin liquidar).
+  if (!address) {
+    return (
+      <div className="p-8 text-sm text-neutral-600">
+        Este pedido aún no tiene dirección de envío (se captura al liquidar el saldo).
+      </div>
+    );
+  }
   const streetLine = [address.street, address.extNumber, address.intNumber && `Int. ${address.intNumber}`]
     .filter(Boolean)
     .join(" ");

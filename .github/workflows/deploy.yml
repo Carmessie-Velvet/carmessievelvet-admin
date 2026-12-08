@@ -1,0 +1,57 @@
+name: Deploy admin
+
+# Solo ambiente dev: el mismo EC2 que la API (ver carmessie-infrastructure-terraform).
+# Se compila en el runner, no en el servidor: `next build` no cabe en 2GB de RAM
+# junto a la API y la otra app.
+# Secrets del repo: EC2_SSH_PRIVATE_KEY (el .pem) y EC2_HOST (IP elastica).
+on:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: deploy-3002
+  cancel-in-progress: false
+
+jobs:
+  deploy-dev:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: https://api-carmessie.spyrocode.tech/api
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+
+      - name: Trust EC2 host key
+        run: ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Sync build to EC2
+        run: |
+          rsync -az --delete --exclude '.next/cache' \
+            .next public package.json package-lock.json next.config.ts \
+            ubuntu@${{ secrets.EC2_HOST }}:~/admin/
+
+      - name: Install prod deps & restart PM2
+        run: |
+          ssh ubuntu@${{ secrets.EC2_HOST }} '
+            cd ~/admin &&
+            npm ci --omit=dev &&
+            (pm2 restart carmessie-admin --update-env || pm2 start npm --name carmessie-admin -- start -- -p 3002) &&
+            pm2 save
+          '

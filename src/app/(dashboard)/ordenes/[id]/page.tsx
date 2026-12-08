@@ -29,6 +29,7 @@ import { buildOrderTimeline } from "@/lib/order-timeline";
 import { useOrderNeighbors } from "@/hooks/use-order-neighbors";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TransferOrderCard } from "@/components/orders/TransferOrderCard";
 import { RefundDialog, type RefundPayload } from "@/components/orders/RefundDialog";
 import { ChangeVariantDialog } from "@/components/orders/ChangeVariantDialog";
 import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDialog";
@@ -532,6 +533,11 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
   const automated = isAutomatedShipping(order.shippingMethod);
   const next = NEXT_MANUAL_STATUS[order.status];
+  // Un apartado abierto se opera desde TransferOrderCard (sus transiciones son
+  // las del flujo, no un estatus libre); al quedar PAID es un pedido normal.
+  const transferOpen =
+    order.paymentMode === "TRANSFER" &&
+    ["AWAITING_DEPOSIT", "DEPOSIT_UNDER_REVIEW", "RESERVED", "READY", "BALANCE_UNDER_REVIEW"].includes(order.status);
   const showManualAdvance = canOperate && Boolean(next) && !automated;
   const cancellable = canOperate && CANCELLABLE_STATUSES.includes(order.status);
   // Una orden ya enviada/entregada no se "cancela" — la API solo deja
@@ -556,6 +562,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
   const resendEmailLabel = resendEmailLabelFor(order);
   const canResendEmail =
     Boolean(resendEmailLabel) &&
+    Boolean(order.email) &&
     (user?.roles.some((role) => RESEND_EMAIL_ROLES.includes(role)) ?? false);
 
   async function handleResendEmail() {
@@ -635,6 +642,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
   function copyAddress() {
     const a = order!.shippingAddress;
+    if (!a) return;
     const text = [
       a.fullName,
       `${a.street} ${a.extNumber}${a.intNumber ? `, Int. ${a.intNumber}` : ""}, ${a.suburb}`,
@@ -857,13 +865,17 @@ function OrderDetail({ orderId }: { orderId: string }) {
 
       <div className="grid grid-cols-1 gap-3.5 md:gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
         <div className="flex min-w-0 flex-col gap-3.5 md:gap-4">
-          {stepIndex >= 0 && (
+          {order.paymentMode === "TRANSFER" && (
+            <TransferOrderCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
+          )}
+          {stepIndex >= 0 && !transferOpen && (
             <Card className="px-4 py-3 md:px-5">
               <OrderProgress stepIndex={stepIndex} express={automated} />
             </Card>
           )}
 
           {/* Siguiente paso */}
+          {!transferOpen && (
           <section
             aria-label="Siguiente paso"
             className={cn(
@@ -1087,6 +1099,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               </details>
             )}
           </section>
+          )}
 
           {/* Artículos */}
           <SectionCard
@@ -1394,13 +1407,13 @@ function OrderDetail({ orderId }: { orderId: string }) {
           <SectionCard title="Clienta">
             <div className="flex flex-col gap-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-extrabold">{order.shippingAddress.fullName}</p>
+                <p className="font-extrabold">{order.shippingAddress?.fullName ?? order.customerName ?? "—"}</p>
                 <StatusChip tone="neutral" className="px-2.5 py-0 text-[11px]">
                   {isGuest ? "Invitada" : "Registrada"}
                 </StatusChip>
               </div>
-              <p className="break-all text-muted-foreground">{order.email}</p>
-              <p className="text-muted-foreground">{order.shippingAddress.phone}</p>
+              <p className="break-all text-muted-foreground">{order.email ?? "Sin correo"}</p>
+              <p className="text-muted-foreground">{order.shippingAddress?.phone ?? "—"}</p>
               {buyerNotes.length > 0 && (
                 <p className="mt-2 rounded-xl bg-muted/50 px-3 py-2 text-muted-foreground">
                   <span className="font-bold text-foreground">Nota de la clienta: </span>
@@ -1442,6 +1455,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
           </SectionCard>
 
           {/* Envío a */}
+          {order.shippingAddress ? (
           <SectionCard title="Envío a">
             <div className="flex flex-col gap-0.5 text-sm">
               <p>
@@ -1469,6 +1483,13 @@ function OrderDetail({ orderId }: { orderId: string }) {
               )}
             </div>
           </SectionCard>
+          ) : (
+            <SectionCard title="Envío a">
+              <p className="text-sm text-muted-foreground">
+                Aún sin dirección de envío (se captura al liquidar el saldo).
+              </p>
+            </SectionCard>
+          )}
 
           {/* Pago */}
           <SectionCard title="Pago">

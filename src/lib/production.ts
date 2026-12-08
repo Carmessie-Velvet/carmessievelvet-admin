@@ -187,7 +187,7 @@ export function buildProductionGrid(orders: ApiOrder[], now: Date): ProductionGr
         entries.push({
           orderId: order.id,
           orderNumber: order.orderNumber,
-          customer: order.shippingAddress.fullName,
+          customer: order.shippingAddress?.fullName ?? order.customerName ?? "—",
           due,
           rowKey: line.rowKey,
           size: line.size,

@@ -29,12 +29,32 @@ export interface ApiAppSettings {
   logoUrl: string | null;
   updatedAt: string;
   closedDays: ClosedDaySchedule[];
+  /** Reglas de los pedidos por transferencia (centavos en `lateFeePerUnitMinor`). */
+  depositPercent?: number;
+  balanceGraceDays?: number;
+  lateFeePerUnitMinor?: number;
+  forfeitAfterDays?: number;
+  depositWindowHours?: number;
+}
+
+/** Datos bancarios de los apartados — solo `GET/PUT /settings/transfer-details` (admin) y el enlace de cada pedido. */
+export interface ApiTransferDetails {
+  bank: string;
+  accountHolder: string;
+  /** 18 dígitos. */
+  clabe: string;
+  concept?: string;
 }
 
 /** `PATCH /api/v1/settings` — ambos campos opcionales; `logoUrl` no se manda acá, solo vía `POST /settings/logo`. */
 export interface UpdateApiAppSettingsPayload {
   displayName?: string;
   closedDays?: ClosedDaySchedule[];
+  depositPercent?: number;
+  balanceGraceDays?: number;
+  lateFeePerUnitMinor?: number;
+  forfeitAfterDays?: number;
+  depositWindowHours?: number;
 }
 
 export interface ApiStoreOpensIn {

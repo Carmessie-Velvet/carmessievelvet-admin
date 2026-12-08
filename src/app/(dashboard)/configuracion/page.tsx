@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ApiAppSettings, ApiStoreStatus, ClosedDaySchedule } from "@/types/settings";
 import { cn } from "@/lib/utils";
+import { TransferSettingsCard } from "@/components/settings/TransferSettingsCard";
 
 type Views = Record<number, DayView>;
 
@@ -198,6 +199,7 @@ export default function SettingsPage() {
           </div>
         </>
       )}
+      <TransferSettingsCard />
     </div>
   );
 }

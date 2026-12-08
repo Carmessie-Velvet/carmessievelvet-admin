@@ -6,7 +6,17 @@ export type OrderStatus =
   | "DELIVERED"
   | "CANCELLED"
   | "REFUNDED"
-  | "PARTIALLY_REFUNDED";
+  | "PARTIALLY_REFUNDED"
+  // Solo pedidos por transferencia (apartado), nunca Stripe — ver
+  // api-carmessie/docs/TRANSFER-ORDERS-HANDOFF.md.
+  | "AWAITING_DEPOSIT"
+  | "DEPOSIT_UNDER_REVIEW"
+  | "RESERVED"
+  | "READY"
+  | "BALANCE_UNDER_REVIEW";
+
+export type OrderPaymentMode = "STRIPE" | "TRANSFER";
+export type OrderChannel = "WEB" | "WHATSAPP" | "INSTAGRAM" | "ADMIN";
 
 /** `POST /orders/:id/cancel` — cuánto reembolsar. Ignorado si la orden es `PENDING` (nunca se cobró). */
 export type RefundMode = "FULL" | "FULL_MINUS_SHIPPING" | "PARTIAL";
@@ -144,14 +154,33 @@ export interface ApiOrder {
   temporaryOrderNumber?: string;
   status: OrderStatus;
   userId?: string;
-  email: string;
-  shippingAddress: ShippingAddress;
+  /** Ausente en un pedido por transferencia tomado sin correo. Todo pedido de Stripe lo trae. */
+  email?: string;
+  /** Ausente en un pedido por transferencia hasta que se liquida el saldo. */
+  shippingAddress?: ShippingAddress;
+  paymentMode?: OrderPaymentMode;
+  channel?: OrderChannel;
+  /** Solo pedidos por transferencia (apartado). */
+  customerName?: string;
+  customerPhone?: string;
+  /** Anticipo requerido (pesos). */
+  depositAmount?: number;
+  /** Recargo congelado al liquidar (pesos); mientras `READY` el vivo está en el enlace público. */
+  lateFee?: number;
+  balanceDue?: number;
+  readyAt?: string;
+  balanceDueAt?: string;
+  forfeitAt?: string;
+  /** Reembolso hecho a mano al cancelar (pesos) — solo se registra, no mueve dinero. */
+  manualRefund?: number;
+  manualRefundNote?: string;
+  payments?: ApiOrderPayment[];
   currency: string;
   subtotal: number;
   discountTotal: number;
   shippingTotal: number;
-  /** Código del método de envío elegido (catálogo en Ajustes · Envíos y guías). */
-  shippingMethod: string;
+  /** Código del método de envío elegido (catálogo en Ajustes · Envíos y guías). Ausente en un pedido por transferencia hasta que se liquida. */
+  shippingMethod?: string;
   /** Snapshot de la descripción del método al momento de la compra. */
   shippingMethodDescription?: string;
   /**
@@ -395,6 +424,12 @@ export const NEXT_MANUAL_STATUS: Record<OrderStatus, OrderStatus | null> = {
   CANCELLED: null,
   REFUNDED: null,
   PARTIALLY_REFUNDED: null,
+  // Los estados de apartado se mueven con endpoints dedicados, nunca con PATCH /status.
+  AWAITING_DEPOSIT: null,
+  DEPOSIT_UNDER_REVIEW: null,
+  RESERVED: null,
+  READY: null,
+  BALANCE_UNDER_REVIEW: null,
 };
 
 export const CANCELLABLE_STATUSES: OrderStatus[] = [
@@ -414,8 +449,8 @@ export const CANCELLABLE_STATUSES: OrderStatus[] = [
  */
 const AUTOMATED_SHIPPING_METHODS = ["EXPRESS"];
 
-export function isAutomatedShipping(method: string): boolean {
-  return AUTOMATED_SHIPPING_METHODS.includes(method.toUpperCase());
+export function isAutomatedShipping(method?: string): boolean {
+  return !!method && AUTOMATED_SHIPPING_METHODS.includes(method.toUpperCase());
 }
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -427,6 +462,11 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELLED: "Cancelada",
   REFUNDED: "Reembolsada",
   PARTIALLY_REFUNDED: "Reembolso parcial",
+  AWAITING_DEPOSIT: "Esperando anticipo",
+  DEPOSIT_UNDER_REVIEW: "Anticipo por validar",
+  RESERVED: "Apartado",
+  READY: "Listo para liquidar",
+  BALANCE_UNDER_REVIEW: "Saldo por validar",
 };
 
 export const RETURN_REQUEST_STATUS_LABEL: Record<ReturnRequestStatus, string> = {
@@ -446,6 +486,68 @@ export function statusBadgeVariant(status: OrderStatus): "default" | "secondary"
   if (status === "CANCELLED" || status === "REFUNDED" || status === "PARTIALLY_REFUNDED") {
     return "destructive";
   }
-  if (status === "PENDING") return "secondary";
+  if (
+    status === "PENDING" ||
+    status === "AWAITING_DEPOSIT" ||
+    status === "DEPOSIT_UNDER_REVIEW" ||
+    status === "BALANCE_UNDER_REVIEW"
+  ) {
+    return "secondary";
+  }
   return "default";
+}
+
+export type OrderPaymentKind = "DEPOSIT" | "BALANCE";
+export type OrderPaymentStatus = "UNDER_REVIEW" | "APPROVED" | "REJECTED";
+
+/** Un comprobante de transferencia (anticipo o saldo). El archivo se ve con una URL firmada de ~5 min. */
+export interface ApiOrderPayment {
+  id: string;
+  kind: OrderPaymentKind;
+  status: OrderPaymentStatus;
+  amount: number;
+  lateFee: number;
+  shipping: number;
+  receiptMime: string;
+  submittedAt: string;
+  reviewedAt?: string | null;
+  reviewedByUserId?: string | null;
+  rejectionReason?: string | null;
+}
+
+export interface ApiReceiptUrl {
+  url: string;
+  expiresInSeconds: number;
+  mime: string;
+}
+
+export interface ApiOrderLink {
+  token: string;
+  /** Null si el API no tiene `FRONTEND_URL` configurado. */
+  url: string | null;
+}
+
+export interface CreateManualOrderPayload {
+  items: {
+    productId: string;
+    quantity: number;
+    /** Producto simple. */
+    size?: string;
+    color?: string;
+    /** Set (`category.type: "SET"`): una entrada por prenda; excluyente con `size`. */
+    selections?: { componentId: string; size: string; color?: string }[];
+  }[];
+  couponCode?: string;
+  customerName: string;
+  customerPhone: string;
+  email?: string;
+  channel: "WHATSAPP" | "INSTAGRAM" | "ADMIN";
+  notes?: string;
+}
+
+export interface CancelTransferOrderPayload {
+  reason: string;
+  /** Pesos devueltos a mano (opcional). */
+  manualRefundAmount?: number;
+  manualRefundNote?: string;
 }

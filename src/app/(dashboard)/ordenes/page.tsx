@@ -34,13 +34,13 @@ import {
   wasPaid,
 } from "@/lib/order-view";
 import { saveOrdersNav } from "@/lib/orders-nav";
-import type { ApiOrder } from "@/types/orders";
+import type { ApiOrder, OrderChannel, OrderPaymentMode } from "@/types/orders";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { OrderStatusChip } from "@/components/orders/OrderStatusChip";
 import { ExportProductionDialog } from "@/components/orders/ExportProductionDialog";
 import { StatusChip } from "@/components/ui/status-chip";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -75,6 +75,7 @@ type ViewKey =
   | "shipped"
   | "delivered"
   | "returns"
+  | "layaway"
   | "unpaid"
   | "off"
   | "all";
@@ -92,6 +93,13 @@ const VIEWS: ViewDef[] = [
   { key: "shipped", label: "Enviadas", test: (o) => o.status === "SHIPPED" },
   { key: "delivered", label: "Entregadas", test: (o) => o.status === "DELIVERED" },
   { key: "returns", label: "Con devolución", test: (o, ctx) => ctx.pendingReturnIds.has(o.id) },
+  {
+    key: "layaway",
+    label: "Apartados",
+    test: (o) =>
+      o.paymentMode === "TRANSFER" &&
+      ["AWAITING_DEPOSIT", "DEPOSIT_UNDER_REVIEW", "RESERVED", "READY", "BALANCE_UNDER_REVIEW"].includes(o.status),
+  },
   { key: "unpaid", label: "Sin pagar", test: (o) => o.status === "PENDING" },
   {
     key: "off",
@@ -218,6 +226,8 @@ function OrdersView() {
   const [stateFilter, setStateFilter] = useState("ALL");
   const [couponFilter, setCouponFilter] = useState<"any" | "with" | "without">("any");
   const [customerFilter, setCustomerFilter] = useState<"any" | "first" | "returning">("any");
+  const [paymentFilter, setPaymentFilter] = useState<OrderPaymentMode | "ALL">("ALL");
+  const [channelFilter, setChannelFilter] = useState<OrderChannel | "ALL">("ALL");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pageSize, setPageSize] = useState(10);
@@ -258,7 +268,7 @@ function OrdersView() {
   const paidCountByEmail = useMemo(() => {
     const map = new Map<string, number>();
     for (const o of orders ?? []) {
-      if (!wasPaid(o)) continue;
+      if (!wasPaid(o) || !o.email) continue;
       const key = o.email.toLowerCase();
       map.set(key, (map.get(key) ?? 0) + 1);
     }
@@ -279,7 +289,9 @@ function OrdersView() {
     () =>
       [
         ...new Set(
-          (orders ?? []).map((o) => o.shippingAddress.state ?? o.shippingAddress.stateCode)
+          (orders ?? [])
+            .map((o) => o.shippingAddress?.state ?? o.shippingAddress?.stateCode)
+            .filter((s): s is string => Boolean(s))
         ),
       ].sort((a, b) => a.localeCompare(b, "es")),
     [orders]
@@ -305,8 +317,8 @@ function OrdersView() {
           const hay = [
             o.orderNumber,
             o.temporaryOrderNumber ?? "",
-            o.email,
-            o.shippingAddress.fullName,
+            o.email ?? "",
+            o.shippingAddress?.fullName ?? o.customerName ?? "",
             o.trackingNumber ?? "",
             o.shipment?.trackingId ?? "",
           ]
@@ -321,14 +333,17 @@ function OrdersView() {
         if (paidTo && paidDay(o) > paidTo) return false;
         if (
           stateFilter !== "ALL" &&
-          (o.shippingAddress.state ?? o.shippingAddress.stateCode) !== stateFilter
+          (o.shippingAddress?.state ?? o.shippingAddress?.stateCode) !== stateFilter
         ) {
           return false;
         }
         if (couponFilter === "with" && !o.couponCode) return false;
         if (couponFilter === "without" && o.couponCode) return false;
+        // Una orden de antes de los apartados no trae `paymentMode`/`channel`: es Stripe/Web.
+        if (paymentFilter !== "ALL" && (o.paymentMode ?? "STRIPE") !== paymentFilter) return false;
+        if (channelFilter !== "ALL" && (o.channel ?? "WEB") !== channelFilter) return false;
         if (customerFilter !== "any") {
-          const bought = paidCountByEmail.get(o.email.toLowerCase()) ?? 0;
+          const bought = o.email ? (paidCountByEmail.get(o.email.toLowerCase()) ?? 0) : 0;
           // «Primera compra»: ninguna otra orden pagada de ese correo. «Ya había comprado»: tiene otra.
           const others = wasPaid(o) ? bought - 1 : bought;
           if (customerFilter === "first" && others > 0) return false;
@@ -352,6 +367,8 @@ function OrdersView() {
     stateFilter,
     couponFilter,
     customerFilter,
+    paymentFilter,
+    channelFilter,
     paidCountByEmail,
     now,
   ]);
@@ -378,7 +395,9 @@ function OrdersView() {
     (paidTo ? 1 : 0) +
     (stateFilter !== "ALL" ? 1 : 0) +
     (couponFilter !== "any" ? 1 : 0) +
-    (customerFilter !== "any" ? 1 : 0);
+    (customerFilter !== "any" ? 1 : 0) +
+    (paymentFilter !== "ALL" ? 1 : 0) +
+    (channelFilter !== "ALL" ? 1 : 0);
 
   const advancedFilters = activeFilters - (dueFilter !== "any" ? 1 : 0) - (productFilter !== "ALL" ? 1 : 0) - (sizeFilter !== "ALL" ? 1 : 0);
 
@@ -396,6 +415,8 @@ function OrdersView() {
     setStateFilter("ALL");
     setCouponFilter("any");
     setCustomerFilter("any");
+    setPaymentFilter("ALL");
+    setChannelFilter("ALL");
     resetPaging();
   }
 
@@ -546,11 +567,16 @@ function OrdersView() {
         subtitle={`${stats.total} ${stats.total === 1 ? "orden" : "órdenes"} en total`}
         actions={
           canOperate ? (
-            <Button type="button" variant="outline" className="h-9 gap-1.5 md:h-8" onClick={() => setExportOpen(true)}>
-              <Download className="size-4" />
-              <span className="md:hidden">Exportar</span>
-              <span className="hidden md:inline">Exportar producción (Excel)</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Link href="/ordenes/nueva" className={cn(buttonVariants({ variant: "default" }), "h-9 md:h-8")}>
+                Nuevo apartado
+              </Link>
+              <Button type="button" variant="outline" className="h-9 gap-1.5 md:h-8" onClick={() => setExportOpen(true)}>
+                <Download className="size-4" />
+                <span className="md:hidden">Exportar</span>
+                <span className="hidden md:inline">Exportar producción (Excel)</span>
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -749,6 +775,40 @@ function OrdersView() {
                 width="w-full"
               />
             </div>
+            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Pago
+              <FilterSelect
+                value={paymentFilter}
+                onChange={(v) => {
+                  setPaymentFilter(v as OrderPaymentMode | "ALL");
+                  resetPaging();
+                }}
+                options={[
+                  { value: "ALL", label: "Todos los pagos" },
+                  { value: "STRIPE", label: "Tarjeta (Stripe)" },
+                  { value: "TRANSFER", label: "Transferencia" },
+                ]}
+                width="w-full"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+              Canal
+              <FilterSelect
+                value={channelFilter}
+                onChange={(v) => {
+                  setChannelFilter(v as OrderChannel | "ALL");
+                  resetPaging();
+                }}
+                options={[
+                  { value: "ALL", label: "Todos los canales" },
+                  { value: "WEB", label: "Web" },
+                  { value: "WHATSAPP", label: "WhatsApp" },
+                  { value: "INSTAGRAM", label: "Instagram" },
+                  { value: "ADMIN", label: "Admin" },
+                ]}
+                width="w-full"
+              />
+            </div>
           </div>
           {activeFilters > 0 && (
             <div>
@@ -842,7 +902,7 @@ function OrdersView() {
                         <TableCell>
                           <p className="font-extrabold">{order.orderNumber}</p>
                           <p className="text-xs text-muted-foreground">
-                            {order.shippingAddress.fullName} · {orderedOn(order, now)}
+                            {order.shippingAddress?.fullName ?? order.customerName ?? "—"} · {orderedOn(order, now)}
                           </p>
                         </TableCell>
                         <TableCell>
@@ -922,7 +982,7 @@ function OrdersView() {
                           <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
                           <p className="truncate text-xs text-muted-foreground">
                             {first ? `${itemVariantLabel(first)} · ${first.quantity} · ` : ""}
-                            {order.shippingAddress.fullName}
+                            {order.shippingAddress?.fullName ?? order.customerName ?? "—"}
                           </p>
                         </div>
                         <span className="shrink-0 text-sm font-bold">{formatCurrency(order.total)}</span>

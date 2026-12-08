@@ -151,7 +151,7 @@ function WorkshopSheet() {
                     return (
                       <tr key={o.id} className="break-inside-avoid border-b border-black/20 align-top">
                         <td className="py-1.5 pr-2 font-bold whitespace-nowrap">{o.orderNumber}</td>
-                        <td className="py-1.5 pr-2">{o.shippingAddress.fullName}</td>
+                        <td className="py-1.5 pr-2">{o.shippingAddress?.fullName ?? o.customerName ?? "—"}</td>
                         <td className="py-1.5 pr-2 whitespace-nowrap">
                           {due ? due.date.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) : "—"}
                           {due && due.days < 0 && <span className="font-bold"> · atrasada</span>}

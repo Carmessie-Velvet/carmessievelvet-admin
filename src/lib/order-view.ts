@@ -12,6 +12,12 @@ export const STATUS_TONE: Record<OrderStatus, ChipTone> = {
   CANCELLED: "neutral",
   REFUNDED: "red",
   PARTIALLY_REFUNDED: "red",
+  // Pedidos por transferencia (apartado).
+  AWAITING_DEPOSIT: "amber",
+  DEPOSIT_UNDER_REVIEW: "plum",
+  RESERVED: "blue",
+  READY: "green",
+  BALANCE_UNDER_REVIEW: "plum",
 };
 
 /** Color del texto de «Atrasada 2 días» / «Quedan 12 días» según qué tan cerca está la fecha. */

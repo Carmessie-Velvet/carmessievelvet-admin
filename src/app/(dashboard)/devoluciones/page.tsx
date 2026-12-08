@@ -115,8 +115,9 @@ export default function ReturnRequestsPage() {
         if (cancelled) return;
         const map = new Map<string, number>();
         for (const o of all) {
-          if (!wasPaid(o)) continue;
-          map.set(o.email.toLowerCase(), (map.get(o.email.toLowerCase()) ?? 0) + 1);
+          if (!wasPaid(o) || !o.email) continue;
+          const key = o.email.toLowerCase();
+          map.set(key, (map.get(key) ?? 0) + 1);
         }
         setPaidByEmail(map);
       })
@@ -285,7 +286,7 @@ export default function ReturnRequestsPage() {
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-sm font-bold">{order.shippingAddress.fullName}</p>
+                  <p className="text-sm font-bold">{order.shippingAddress?.fullName ?? order.customerName ?? "—"}</p>
                   {rr ? (
                     <p className="line-clamp-2 text-[13px] text-muted-foreground">{rr.reason}</p>
                   ) : (
@@ -337,7 +338,7 @@ export default function ReturnRequestsPage() {
               <ReturnDetail
                 key={current.id}
                 order={currentDetail}
-                orderCount={paidByEmail?.get(currentDetail.email.toLowerCase()) ?? null}
+                orderCount={currentDetail.email ? (paidByEmail?.get(currentDetail.email.toLowerCase()) ?? null) : null}
                 onBack={() => setSelectedId(null)}
                 onResolved={afterResolved}
                 confirm={confirm}
@@ -389,11 +390,11 @@ function ReturnDetail({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-black tracking-tight md:text-xl">
-              {order.orderNumber} · {order.shippingAddress.fullName}
+              {order.orderNumber} · {order.shippingAddress?.fullName ?? order.customerName ?? "—"}
             </h2>
             <p className="mt-0.5 flex flex-wrap gap-x-2 text-[13px] text-muted-foreground">
               <span className="break-all">{order.email}</span>
-              <span className="whitespace-nowrap">· {order.shippingAddress.phone}</span>
+              <span className="whitespace-nowrap">· {order.shippingAddress?.phone ?? "—"}</span>
             </p>
           </div>
           <Link

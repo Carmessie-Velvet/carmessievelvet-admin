@@ -3,6 +3,11 @@ import type { PaginatedResult } from "@/types/catalog";
 import type {
   ApiAdminOrderShipment,
   ApiOrder,
+  ApiOrderLink,
+  ApiOrderPayment,
+  ApiReceiptUrl,
+  CancelTransferOrderPayload,
+  CreateManualOrderPayload,
   ChangeOrderEmailPayload,
   ChangeOrderTrackingPayload,
   ChangeOrderItemVariantPayload,
@@ -119,9 +124,65 @@ export interface OrderService {
    * proveedor lo rechazó. Devuelve la orden con `emailResends` actualizado.
    */
   resendOrderEmail(id: string): Promise<ApiOrder>;
+
+  // ── Pedidos por transferencia (apartado) — ADMIN/SUPER_ADMIN/SALES/MARKETING, nunca SUPPORT.
+  /** Alta manual. El enlace de la clienta (`link.token`) solo se devuelve aquí y en `regenerateOrderLink`. */
+  createManualOrder(payload: CreateManualOrderPayload): Promise<{ order: ApiOrder; link: ApiOrderLink }>;
+  regenerateOrderLink(id: string): Promise<ApiOrderLink>;
+  getOrderPayments(id: string): Promise<ApiOrderPayment[]>;
+  /** URL firmada (~5 min): pedirla al abrir el comprobante, nunca guardarla. */
+  getReceiptUrl(orderId: string, paymentId: string): Promise<ApiReceiptUrl>;
+  approvePayment(orderId: string, paymentId: string): Promise<ApiOrder>;
+  rejectPayment(orderId: string, paymentId: string, reason: string): Promise<ApiOrder>;
+  markOrderReady(id: string): Promise<ApiOrder>;
+  /** Cancela un apartado abierto: no toca Stripe; el reembolso manual solo se registra. */
+  cancelTransferOrder(id: string, payload: CancelTransferOrderPayload): Promise<ApiOrder>;
 }
 
 export class RestOrderService implements OrderService {
+  createManualOrder(payload: CreateManualOrderPayload) {
+    return apiFetch<{ order: ApiOrder; link: ApiOrderLink }>("/v1/orders/manual", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  regenerateOrderLink(id: string) {
+    return apiFetch<ApiOrderLink>(`/v1/orders/${id}/link`, { method: "POST" });
+  }
+
+  getOrderPayments(id: string) {
+    return apiFetch<ApiOrderPayment[]>(`/v1/orders/${id}/payments`);
+  }
+
+  getReceiptUrl(orderId: string, paymentId: string) {
+    return apiFetch<ApiReceiptUrl>(`/v1/orders/${orderId}/payments/${paymentId}/receipt`);
+  }
+
+  approvePayment(orderId: string, paymentId: string) {
+    return apiFetch<ApiOrder>(`/v1/orders/${orderId}/payments/${paymentId}/approve`, {
+      method: "POST",
+    });
+  }
+
+  rejectPayment(orderId: string, paymentId: string, reason: string) {
+    return apiFetch<ApiOrder>(`/v1/orders/${orderId}/payments/${paymentId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  markOrderReady(id: string) {
+    return apiFetch<ApiOrder>(`/v1/orders/${id}/ready`, { method: "POST" });
+  }
+
+  cancelTransferOrder(id: string, payload: CancelTransferOrderPayload) {
+    return apiFetch<ApiOrder>(`/v1/orders/${id}/cancel`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
   async getOrders(): Promise<ApiOrder[]> {
     // Filtering (status/email/orderNumber) is done client-side over this
     // list, same pattern as the product catalog. Used to cap at a single
@@ -160,7 +221,7 @@ export class RestOrderService implements OrderService {
     // `email` es una búsqueda parcial (ILIKE) en la API: «ana@x.com» también trae
     // «mariana@x.com». Aquí se afina a coincidencia exacta; lo de `userId` ya es exacto.
     const merged = new Map<string, ApiOrder>();
-    for (const o of byEmail.items) if (o.email.toLowerCase() === wanted) merged.set(o.id, o);
+    for (const o of byEmail.items) if ((o.email ?? "").toLowerCase() === wanted) merged.set(o.id, o);
     for (const o of byUser?.items ?? []) merged.set(o.id, o);
     return [...merged.values()];
   }
