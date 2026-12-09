@@ -16,6 +16,7 @@ import {
   MODE_LABEL,
   MODE_TONE,
   nonTextLabel,
+  sentImageLabel,
   replyErrorMessage,
 } from "@/lib/conversation-view";
 import { formatWhen } from "@/lib/format-date";
@@ -237,7 +238,15 @@ function MessageBubble({ message }: { message: ApiConversationMessage }) {
           message.author === "HUMAN" && "rounded-br-md bg-primary text-primary-foreground"
         )}
       >
-        {message.type === "text" ? message.body : <span className="italic">{nonTextLabel(message.type)}</span>}
+        {message.type === "text" ? (
+          message.body
+        ) : (
+          <span className="italic">
+            {message.author !== "CUSTOMER" && message.type === "image"
+              ? sentImageLabel(message.body)
+              : nonTextLabel(message.type)}
+          </span>
+        )}
       </div>
       <span className="px-1 text-[11px] text-muted-foreground">
         {AUTHOR_LABEL[message.author]} · {formatWhen(message.createdAt)}
