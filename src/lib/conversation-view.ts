@@ -67,6 +67,11 @@ export function nonTextLabel(type: string): string {
   return `La clienta envió ${MESSAGE_TYPE_LABEL[type] ?? "un mensaje que no es de texto"}. Ábrelo en WhatsApp para verlo.`;
 }
 
+/** Una foto que mandó el asistente o el equipo: la API solo guarda el pie (nombre y precio), no la imagen. */
+export function sentImageLabel(caption: string | null): string {
+  return caption ? `Foto enviada: ${caption}` : "Foto enviada";
+}
+
 /** Lo que se ve en la lista como vista previa del último mensaje. */
 export function previewText(conversation: ApiConversation): string {
   const last = conversation.lastMessage;
