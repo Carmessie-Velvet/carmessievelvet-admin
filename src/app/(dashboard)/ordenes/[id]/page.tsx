@@ -488,6 +488,30 @@ function OrderDetail({ orderId }: { orderId: string }) {
     }
   }
 
+  async function handleCloseReturn() {
+    if (!order) return;
+    const note = await prompt({
+      title: "Concluir la solicitud",
+      description:
+        "Para cuando ya lo resolvieron con la clienta por otro medio. No se reembolsa ni se rechaza; le llega un correo de que su trámite quedó concluido.",
+      placeholder: "Mensaje para la clienta (opcional, va en el correo)",
+      confirmLabel: "Concluir trámite",
+      cancelLabel: "Volver",
+    });
+    if (note === null) return;
+
+    setBusy(true);
+    try {
+      const updated = await orderService.resolveReturnRequest(order.id, note.trim() || undefined);
+      setOrder(updated);
+      toast.success("Solicitud concluida. Se le avisó por correo.");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudo concluir la solicitud.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSaveAdminNotes(): Promise<boolean> {
     if (!order) return false;
     setSavingNotes(true);
@@ -1202,7 +1226,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
                       ? "red"
                       : order.returnRequest.status === "APPROVED"
                         ? "green"
-                        : "neutral"
+                        : order.returnRequest.status === "RESOLVED"
+                          ? "blue"
+                          : "neutral"
                   }
                 >
                   {order.returnRequest.status === "PENDING"
@@ -1226,10 +1252,21 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   <Button type="button" variant="outline" className="h-9 md:h-8" onClick={handleRejectReturn} disabled={busy}>
                     Rechazar (la clienta recibe el motivo)
                   </Button>
+                  <Button type="button" variant="outline" className="h-9 md:h-8" onClick={handleCloseReturn} disabled={busy}>
+                    Concluir (ya se resolvió)
+                  </Button>
                 </div>
               ) : (
                 <div className="text-sm text-muted-foreground">
-                  {order.returnRequest.resolutionNote && <p>Respuesta: {order.returnRequest.resolutionNote}</p>}
+                  {order.returnRequest.status === "RESOLVED" && (
+                    <p>Se resolvió con la clienta por otro medio, sin reembolso.</p>
+                  )}
+                  {order.returnRequest.resolutionNote && (
+                    <p>
+                      {order.returnRequest.status === "RESOLVED" ? "Mensaje que recibió" : "Respuesta"}:{" "}
+                      {order.returnRequest.resolutionNote}
+                    </p>
+                  )}
                   {order.returnRequest.refundMode && (
                     <p>
                       Reembolso: {REFUND_MODE_LABEL[order.returnRequest.refundMode]}

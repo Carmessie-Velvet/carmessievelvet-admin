@@ -21,13 +21,15 @@ export type OrderChannel = "WEB" | "WHATSAPP" | "INSTAGRAM" | "ADMIN";
 /** `POST /orders/:id/cancel` — cuánto reembolsar. Ignorado si la orden es `PENDING` (nunca se cobró). */
 export type RefundMode = "FULL" | "FULL_MINUS_SHIPPING" | "PARTIAL";
 
-export type ReturnRequestStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type ReturnRequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "RESOLVED";
 
 /**
  * Solicitud de devolución que el comprador manda por su cuenta
  * (`POST /store/orders/return-request`, público) sobre una orden ya
- * `DELIVERED` — el admin la aprueba (reembolsando vía `/cancel`) o la
- * rechaza (`/return-request/reject`), nunca la crea. `resolvedAt`/
+ * `DELIVERED` — el admin la aprueba (reembolsando vía `/cancel`), la
+ * rechaza (`/return-request/reject`) o la da por concluida porque ya se
+ * resolvió con la clienta por otro medio (`/return-request/resolve`,
+ * `RESOLVED`), nunca la crea. `resolvedAt`/
  * `resolutionNote`/`refundMode`/`refundedAmount` solo se llenan una vez
  * resuelta.
  */
@@ -473,6 +475,7 @@ export const RETURN_REQUEST_STATUS_LABEL: Record<ReturnRequestStatus, string> = 
   PENDING: "Pendiente",
   APPROVED: "Aprobada",
   REJECTED: "Rechazada",
+  RESOLVED: "Concluida",
 };
 
 export const REFUND_MODE_LABEL: Record<RefundMode, string> = {
