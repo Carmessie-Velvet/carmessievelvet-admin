@@ -102,7 +102,12 @@ export function buildOrderTimeline(order: ApiOrder): TimelineEvent[] {
       events.push({
         key: "return-done",
         tag: "Devolución",
-        title: rr.status === "APPROVED" ? "Devolución aprobada" : "Devolución rechazada",
+        title:
+          rr.status === "APPROVED"
+            ? "Devolución aprobada"
+            : rr.status === "RESOLVED"
+              ? "Devolución concluida (resuelta por otro medio)"
+              : "Devolución rechazada",
         sub: rr.resolutionNote ?? undefined,
         at: rr.resolvedAt,
       });

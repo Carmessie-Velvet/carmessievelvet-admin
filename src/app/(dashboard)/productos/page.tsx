@@ -58,6 +58,9 @@ export default function ProductsPage() {
   const router = useRouter();
   const { user } = useAuth();
   const roles = user?.roles ?? [];
+  // Marketing no ve órdenes ni ventas: a su navegador ni se piden (lo vendido
+  // y lo que falta por coser salen de ellas), así la lista queda sin esas cifras.
+  const seesOrders = canAccessRoute("/ordenes", roles);
   const [products, setProducts] = useState<ApiProduct[] | null>(null);
   const [categories, setCategories] = useState<ApiCategory[]>([]);
   const [salesByProduct, setSalesByProduct] = useState<ReturnType<typeof buildProductSales> | null>(null);
@@ -88,17 +91,19 @@ export default function ProductsPage() {
 
     // Lo vendido y lo que falta por coser sale de las órdenes. Si no se pueden
     // cargar (o este rol no las ve) la lista sigue igual, solo sin esas cifras.
-    orderService
-      .getOrders()
-      .then((orders) => {
-        if (!cancelled) setSalesByProduct(buildProductSales(orders, now));
-      })
-      .catch(() => {});
+    if (seesOrders) {
+      orderService
+        .getOrders()
+        .then((orders) => {
+          if (!cancelled) setSalesByProduct(buildProductSales(orders, now));
+        })
+        .catch(() => {});
+    }
 
     return () => {
       cancelled = true;
     };
-  }, [router, now]);
+  }, [router, now, seesOrders]);
 
   const sold = (p: ApiProduct) => salesByProduct?.get(p.id)?.sold30 ?? 0;
 
@@ -122,6 +127,9 @@ export default function ProductsPage() {
     // `sold` solo depende de `salesByProduct`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products, categories, salesByProduct]);
+
+  // Sin ventas cargadas «Más vendidos» no aplica: se ve (y ordena) como «Más nuevos».
+  const sortShown: SortKey = sort === "sold" && !salesByProduct ? "newest" : sort;
 
   const filtered = useMemo(() => {
     if (!products) return null;
@@ -238,7 +246,7 @@ export default function ProductsPage() {
                 className="h-10 pl-8 md:h-9"
               />
             </div>
-            <Select value={sort} onValueChange={(v) => setSort((v as SortKey) ?? "sold")}>
+            <Select value={sortShown} onValueChange={(v) => setSort((v as SortKey) ?? "sold")}>
               <SelectTrigger className="h-10 w-full md:h-9 md:w-52">
                 <SelectValue>{(value: SortKey) => SORT_LABEL[value]}</SelectValue>
               </SelectTrigger>

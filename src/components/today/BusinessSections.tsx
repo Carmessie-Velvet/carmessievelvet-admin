@@ -53,11 +53,12 @@ function KpiTile({
 
 const GRANULARITY_LABEL = { day: "día", week: "semana", month: "mes" } as const;
 
-export function SalesSection({ dashboard }: { dashboard: ApiStatsDashboard }) {
+/** Las cifras de ventas. Sin `head` cuando la página ya pinta el título (Hoy lo trae arriba, junto al periodo). */
+export function SalesSection({ dashboard, head = true }: { dashboard: ApiStatsDashboard; head?: boolean }) {
   const withOrders = dashboard.ordersByStatus.filter((s) => s.orders > 0);
   return (
     <section className="flex flex-col gap-2.5 md:gap-3">
-      <SectionHead title="Ventas" subtitle="Cuánto entra y en qué va cada orden." />
+      {head && <SectionHead title="Ventas" subtitle="Cuánto entra y en qué va cada orden." />}
       <div className="grid grid-cols-3 gap-2 md:gap-3">
         <KpiTile label="Ingresos netos" metric={dashboard.summary.netRevenue} money hero />
         <KpiTile label="Órdenes pagadas" metric={dashboard.summary.orders} />

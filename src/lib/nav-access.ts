@@ -75,6 +75,17 @@ export function isNavItemVisible(href: string, roles: readonly string[]): boolea
 }
 
 /**
+ * ¿Puede ver las cifras del negocio — cuánto se ha vendido, ingresos,
+ * reembolsos sumados, saldo de envíos? Solo Admin y Super Admin, pedido de la
+ * clienta. Ventas y Atención ven el total de cada orden (lo necesitan para
+ * atender), nunca sumas; Marketing no ve órdenes. En la API, las estadísticas
+ * (`/admin/stats/*`) también son solo de esos dos roles.
+ */
+export function canSeeBusinessFigures(roles: readonly string[]): boolean {
+  return FULL_ACCESS_ROLES.some((role) => roles.includes(role));
+}
+
+/**
  * ¿Puede **operar** órdenes (cambiar estatus, cancelar/reembolsar, cotizar y
  * generar guías, corregir tallas…)? Es lo que, en la API, abre `BACKOFFICE_ROLES`;
  * `SUPPORT` queda fuera. Con `false`, el detalle de una orden esconde todos
