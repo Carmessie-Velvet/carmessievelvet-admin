@@ -33,10 +33,22 @@ const DEFAULT_REFUND_MESSAGE =
   "Aprobamos tu devolución. El reembolso se refleja en tu tarjeta en unos días.";
 
 /** El texto de apoyo de cada estatus de una solicitud ya resuelta. */
-const RESOLVED_LABEL: Record<Exclude<ReturnRequestStatus, "PENDING">, { label: string; tone: "green" | "neutral" }> = {
+const RESOLVED_LABEL: Record<
+  Exclude<ReturnRequestStatus, "PENDING">,
+  { label: string; tone: "green" | "neutral" | "blue" }
+> = {
   APPROVED: { label: "Aprobada y reembolsada", tone: "green" },
   REJECTED: { label: "Rechazada", tone: "neutral" },
+  RESOLVED: { label: "Concluida", tone: "blue" },
 };
+
+type Action = "refund" | "reject" | "close";
+
+const ACTIONS: { key: Action; label: string }[] = [
+  { key: "refund", label: "Reembolsar" },
+  { key: "reject", label: "Rechazar" },
+  { key: "close", label: "Concluir" },
+];
 
 /** Las solicitudes por responder, ya con su detalle — `returnRequest` no viene poblado en el listado (ni filtrado), hay que pedir cada orden. */
 async function fetchPending(): Promise<ApiOrder[]> {
@@ -44,13 +56,15 @@ async function fetchPending(): Promise<ApiOrder[]> {
   return Promise.all(list.map((o) => orderService.getOrder(o.id)));
 }
 
-/** El índice del historial: aprobadas y rechazadas, de la más reciente a la más vieja (sin motivo: eso se pide por página). */
+/** El índice del historial: aprobadas, rechazadas y concluidas, de la más reciente a la más vieja (sin motivo: eso se pide por página). */
 async function fetchResolvedIndex(): Promise<ApiOrder[]> {
-  const [approved, rejected] = await Promise.all([
+  const [approved, rejected, closed] = await Promise.all([
     orderService.getReturnRequests("APPROVED"),
     orderService.getReturnRequests("REJECTED"),
+    // Una API anterior a «concluir» rechaza este filtro: sin él, el resto del historial sigue sirviendo.
+    orderService.getReturnRequests("RESOLVED").catch(() => [] as ApiOrder[]),
   ]);
-  return [...approved, ...rejected].sort(
+  return [...approved, ...rejected, ...closed].sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
   );
 }
@@ -59,8 +73,13 @@ async function fetchResolvedIndex(): Promise<ApiOrder[]> {
  * Devoluciones (rediseño 2026-12): a la izquierda la lista de solicitudes, a
  * la derecha lo que escribió la clienta completo, el pedido y cómo
  * resolverla. «Por responder» es la cola de hoy; «Resueltas» es el historial
- * (aprobadas y rechazadas), con el detalle de cada una pedido solo para la
- * página que se ve — la API no trae el motivo dentro del listado.
+ * (aprobadas, rechazadas y concluidas), con el detalle de cada una pedido solo
+ * para la página que se ve — la API no trae el motivo dentro del listado.
+ *
+ * Tres salidas para una solicitud: reembolsar, rechazar o concluir
+ * (2026-12-10), para la que el equipo ya arregló con la clienta por WhatsApp
+ * o teléfono — se cierra sin reembolso ni rechazo y a ella le llega un correo
+ * de trámite concluido.
  *
  * Todavía sin fotos de la clienta ni resultados de cambio o arreglo: eso
  * necesita cambios en la API (ver el plan del rediseño).
@@ -465,9 +484,14 @@ function ReturnDetail({
             </StatusChip>
           </div>
           <div className="text-sm text-muted-foreground">
+            {rr.status === "RESOLVED" && (
+              <p>Se resolvió con la clienta por otro medio, sin reembolso. Se le avisó por correo que quedó concluida.</p>
+            )}
             {rr.resolutionNote && (
               <p>
-                <span className="font-bold text-foreground">Respuesta: </span>
+                <span className="font-bold text-foreground">
+                  {rr.status === "RESOLVED" ? "Mensaje que recibió: " : "Respuesta: "}
+                </span>
                 {rr.resolutionNote}
               </p>
             )}
@@ -497,10 +521,14 @@ function ResolvePanel({
   onResolved: () => Promise<void>;
   confirm: ReturnType<typeof useConfirmDialog>["confirm"];
 }) {
-  const [action, setAction] = useState<"refund" | "reject">("refund");
+  const [action, setAction] = useState<Action>("refund");
   const [mode, setMode] = useState<RefundMode>("FULL_MINUS_SHIPPING");
   const [amount, setAmount] = useState("");
-  const [messages, setMessages] = useState({ refund: DEFAULT_REFUND_MESSAGE, reject: "" });
+  const [messages, setMessages] = useState<Record<Action, string>>({
+    refund: DEFAULT_REFUND_MESSAGE,
+    reject: "",
+    close: "",
+  });
   const [busy, setBusy] = useState(false);
 
   const message = messages[action];
@@ -509,7 +537,8 @@ function ResolvePanel({
   const refundOk = mode !== "PARTIAL" || (amount !== "" && partial > 0 && partial <= order.total);
 
   async function submit() {
-    if (!message.trim()) {
+    // Al concluir, el mensaje es opcional.
+    if (action !== "close" && !message.trim()) {
       toast.error(action === "refund" ? "Escribe el motivo del reembolso." : "Escribe por qué se rechaza.");
       return;
     }
@@ -536,9 +565,12 @@ function ResolvePanel({
           amount: mode === "PARTIAL" ? partial : undefined,
         });
         toast.success("Devolución aprobada y reembolsada.");
-      } else {
+      } else if (action === "reject") {
         await orderService.rejectReturnRequest(order.id, message.trim());
         toast.success("Solicitud rechazada. Se le avisó por correo.");
+      } else {
+        await orderService.resolveReturnRequest(order.id, message.trim() || undefined);
+        toast.success("Solicitud concluida. Se le avisó por correo.");
       }
       await onResolved();
     } catch (err) {
@@ -547,7 +579,9 @@ function ResolvePanel({
           ? err.message
           : action === "refund"
             ? "No se pudo aprobar la devolución."
-            : "No se pudo rechazar la solicitud."
+            : action === "reject"
+              ? "No se pudo rechazar la solicitud."
+              : "No se pudo concluir la solicitud."
       );
     } finally {
       setBusy(false);
@@ -565,19 +599,14 @@ function ResolvePanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-black">¿Cómo la resuelves?</h3>
         <div className="inline-flex gap-1 rounded-lg bg-muted p-1">
-          {(
-            [
-              ["refund", "Reembolsar"],
-              ["reject", "Rechazar"],
-            ] as const
-          ).map(([key, label]) => (
+          {ACTIONS.map(({ key, label }) => (
             <button
               key={key}
               type="button"
               aria-pressed={action === key}
               onClick={() => setAction(key)}
               className={cn(
-                "h-8 rounded-md px-3.5 text-[13px] font-bold transition-colors",
+                "h-8 rounded-md px-3 text-[13px] font-bold whitespace-nowrap transition-colors md:px-3.5",
                 action === key
                   ? key === "reject"
                     ? "bg-card text-destructive shadow-sm"
@@ -636,16 +665,33 @@ function ResolvePanel({
         </div>
       )}
 
+      {action === "close" && (
+        <p className="text-[13px] text-muted-foreground">
+          Para cuando ya lo arreglaron con la clienta por WhatsApp, teléfono o en persona. Se cierra sin reembolso ni
+          rechazo.
+        </p>
+      )}
+
       <div className="flex flex-col gap-1.5">
         <label htmlFor="resolve-message" className="text-[13px] font-bold">
-          {action === "refund" ? "Motivo del reembolso" : "Por qué se rechaza (lo lee la clienta)"}
+          {action === "refund"
+            ? "Motivo del reembolso"
+            : action === "reject"
+              ? "Por qué se rechaza (lo lee la clienta)"
+              : "Mensaje para la clienta (opcional, va en el correo)"}
         </label>
         <Textarea
           id="resolve-message"
           rows={2}
           value={message}
           onChange={(e) => setMessages((prev) => ({ ...prev, [action]: e.target.value }))}
-          placeholder={action === "reject" ? "Ej. Está fuera del plazo de devolución." : undefined}
+          placeholder={
+            action === "reject"
+              ? "Ej. Está fuera del plazo de devolución."
+              : action === "close"
+                ? "Ej. Hicimos el cambio de talla que acordamos por WhatsApp."
+                : undefined
+          }
         />
       </div>
 
@@ -660,12 +706,16 @@ function ResolvePanel({
           {busy && <Loader2 className="size-4 animate-spin" />}
           {action === "refund"
             ? `Reembolsar${refundOk ? ` ${formatCurrency(refundAmount)}` : ""}`
-            : "Rechazar solicitud"}
+            : action === "reject"
+              ? "Rechazar solicitud"
+              : "Concluir trámite"}
         </Button>
         <p className="text-xs text-muted-foreground">
           {action === "refund"
             ? "Se devuelve por Stripe. No se puede deshacer."
-            : "Se le avisa por correo. La orden no cambia."}
+            : action === "reject"
+              ? "Se le avisa por correo. La orden no cambia."
+              : "Le llega un correo de que su trámite quedó concluido. La orden no cambia."}
         </p>
       </div>
     </Card>

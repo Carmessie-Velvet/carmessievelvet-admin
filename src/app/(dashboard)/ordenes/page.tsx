@@ -17,7 +17,7 @@ import {
 import { orderService } from "@/services/order-service";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/context/auth-context";
-import { canOperateOrders } from "@/lib/nav-access";
+import { canOperateOrders, canSeeBusinessFigures } from "@/lib/nav-access";
 import { formatCurrency } from "@/lib/format-currency";
 import { exportProductionReport } from "@/lib/export-production-report";
 import { dueInfo, matchesDueFilter, type DueFilter } from "@/lib/lead-time";
@@ -198,6 +198,8 @@ function OrdersView() {
   const { user } = useAuth();
   const { confirm } = useConfirmDialog();
   const canOperate = canOperateOrders(user?.roles ?? []);
+  // La suma de lo reembolsado es una cifra del negocio: solo Admin y Super Admin.
+  const seesFigures = canSeeBusinessFigures(user?.roles ?? []);
 
   const [orders, setOrders] = useState<ApiOrder[] | null>(null);
   const [pendingReturnIds, setPendingReturnIds] = useState<Set<string>>(new Set());
@@ -580,12 +582,14 @@ function OrdersView() {
         }
       />
 
-      <Card className="hidden grid-cols-4 divide-x divide-border py-0 md:grid">
+      <Card
+        className={cn("hidden divide-x divide-border py-0 md:grid", seesFigures ? "grid-cols-4" : "grid-cols-3")}
+      >
         {[
           { label: "Total", value: String(stats.total) },
           { label: "Pagadas", value: String(stats.paid) },
           { label: "Canceladas o reembolsadas", value: String(stats.off) },
-          { label: "Reembolsado", value: formatCurrency(stats.refunded) },
+          ...(seesFigures ? [{ label: "Reembolsado", value: formatCurrency(stats.refunded) }] : []),
         ].map((st) => (
           <div key={st.label} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
             <p className="text-xs font-semibold text-muted-foreground">{st.label}</p>

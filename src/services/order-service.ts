@@ -75,6 +75,13 @@ export interface OrderService {
   /** Rechaza la solicitud de devolución pendiente de la orden sin reembolsar nada. */
   rejectReturnRequest(id: string, reason: string): Promise<ApiOrder>;
   /**
+   * Da por concluida una solicitud de devolución que ya se resolvió con la
+   * clienta por otro medio (WhatsApp, teléfono, un cambio): sin reembolso
+   * ni rechazo. Le llega un correo de «trámite concluido»; `note`, si
+   * viene, va dentro de ese correo.
+   */
+  resolveReturnRequest(id: string, note?: string): Promise<ApiOrder>;
+  /**
    * Agrega/edita/borra la nota interna de la orden — `null` (o vacío) la
    * limpia, cualquier otro string la reemplaza. Un solo endpoint cubre los
    * tres casos. Cualquier rol de backoffice (Admin, Super Admin, Ventas,
@@ -314,6 +321,13 @@ export class RestOrderService implements OrderService {
     return apiFetch<ApiOrder>(`/v1/orders/${id}/return-request/reject`, {
       method: "POST",
       body: JSON.stringify({ reason }),
+    });
+  }
+
+  async resolveReturnRequest(id: string, note?: string): Promise<ApiOrder> {
+    return apiFetch<ApiOrder>(`/v1/orders/${id}/return-request/resolve`, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
     });
   }
 

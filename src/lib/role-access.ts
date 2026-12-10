@@ -61,6 +61,7 @@ export const ROLE_MATRIX: MatrixGroup[] = [
     title: "Pantallas",
     rows: [
       row("Hoy (pendientes y ventas)", "sa"),
+      row("Cifras del negocio: ventas, ingresos y reembolsos sumados", "sa"),
       row("Órdenes", "savt"),
       row("Conversaciones (chats de WhatsApp)", "savt"),
       row("Devoluciones", "sav"),
