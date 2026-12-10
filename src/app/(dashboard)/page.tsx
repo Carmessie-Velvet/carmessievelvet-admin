@@ -21,17 +21,16 @@ import type { ApiOrder } from "@/types/orders";
 import type { ApiStatsDashboard } from "@/types/stats";
 import { cn } from "@/lib/utils";
 
-type Pane = "pending" | "business";
-type Topic = "all" | "sales" | "products" | "people" | "shipping";
+type Pane = "business" | "pending";
+type Topic = "all" | "products" | "people" | "shipping";
 
 const PANES: { key: Pane; label: string }[] = [
+  { key: "business", label: "Ventas y negocio" },
   { key: "pending", label: "Pendientes" },
-  { key: "business", label: "Negocio" },
 ];
 
 const TOPICS: { key: Topic; label: string }[] = [
   { key: "all", label: "Todo" },
-  { key: "sales", label: "Ventas" },
   { key: "products", label: "Productos" },
   { key: "people", label: "Clientes y pagos" },
   { key: "shipping", label: "Envíos y devoluciones" },
@@ -46,17 +45,19 @@ interface ReturnsInfo {
 const errorBox = "rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive";
 
 /**
- * Hoy (rediseño 2026-12): la pantalla de entrada. Arriba lo que toca atender
- * ahora (devoluciones, lo que vence, guías y envíos por hacer) y la
- * producción por fecha de entrega; abajo «Cómo va el negocio», que reúne todo
- * lo que mostraba el Dashboard de antes. En teléfono son dos pestañas:
- * Pendientes y Negocio.
+ * Hoy (rediseño 2026-12): la pantalla de entrada, solo de Admin y Super Admin.
+ * Hasta arriba Ventas con el periodo (2026-12-10: es lo que la clienta más
+ * ve, como en el Dashboard de antes); luego lo que toca atender ahora
+ * (devoluciones, lo que vence, guías y envíos por hacer) con la producción por
+ * fecha de entrega; al final «Más del negocio» (productos, clientes y pagos,
+ * envíos y devoluciones), con el mismo periodo. En teléfono son dos pestañas:
+ * «Ventas y negocio» (la primera) y «Pendientes».
  */
 export default function TodayPage() {
   const router = useRouter();
   const { catalog, error: catalogError } = useCatalogStats(router);
   const [now] = useState(() => new Date());
-  const [pane, setPane] = useState<Pane>("pending");
+  const [pane, setPane] = useState<Pane>("business");
   const [topic, setTopic] = useState<Topic>("all");
 
   // ---- Lo pendiente: órdenes + devoluciones por responder ----
@@ -205,8 +206,43 @@ export default function TodayPage() {
             )}
           >
             {p.label}
+            {p.key === "pending" && Boolean(returns?.count) && (
+              <span className="ml-1.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-destructive" aria-label="Hay devoluciones por responder" />
+            )}
           </button>
         ))}
+      </div>
+
+      {/* ---- Ventas (hasta arriba) ---- */}
+      <div className={cn("flex flex-col gap-3 md:gap-3.5", pane !== "business" && "hidden md:flex")}>
+        <SectionHead title="Ventas" subtitle="Cuánto entra y en qué va cada orden. El periodo aplica a todo lo de esta pantalla." />
+
+        <PeriodPicker period={period} onChange={changePeriod} />
+
+        {statsError && (
+          <div className={cn(errorBox, "flex flex-wrap items-center justify-between gap-3")}>
+            <span>
+              <strong className="font-bold">No se pudieron cargar las estadísticas.</strong> Lo pendiente sigue
+              disponible. <span className="opacity-80">({statsError})</span>
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={retryStats}>
+              Volver a intentar
+            </Button>
+          </div>
+        )}
+
+        {!dashboard && !statsError && (
+          <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Cargando estadísticas…
+          </div>
+        )}
+
+        {dashboard && (
+          <div className={cn(refreshing && "opacity-60 transition-opacity")}>
+            <SalesSection dashboard={dashboard} head={false} />
+          </div>
+        )}
       </div>
 
       {/* ---- Pendientes ---- */}
@@ -266,14 +302,12 @@ export default function TodayPage() {
         )}
       </div>
 
-      {/* ---- Cómo va el negocio ---- */}
+      {/* ---- Más del negocio ---- */}
       <div className={cn("flex flex-col gap-3 md:gap-3.5", pane !== "business" && "hidden md:flex")}>
         <SectionHead
-          title="Cómo va el negocio"
-          subtitle="Todo lo que antes mostraba el Dashboard, ordenado por tema. El periodo aplica a todo, menos al catálogo y al saldo."
+          title="Más del negocio"
+          subtitle={`Mismo periodo que Ventas (${period.label}), menos el catálogo y el saldo de envíos.`}
         />
-
-        <PeriodPicker period={period} onChange={changePeriod} />
 
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:gap-2 md:overflow-visible md:px-0">
           {TOPICS.map((t) => (
@@ -294,27 +328,7 @@ export default function TodayPage() {
 
         {catalogError && <div className={errorBox}>{catalogError}</div>}
 
-        {statsError && (
-          <div className={cn(errorBox, "flex flex-wrap items-center justify-between gap-3")}>
-            <span>
-              <strong className="font-bold">No se pudieron cargar las estadísticas.</strong> Lo pendiente de arriba
-              sigue disponible. <span className="opacity-80">({statsError})</span>
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={retryStats}>
-              Volver a intentar
-            </Button>
-          </div>
-        )}
-
-        {!dashboard && !statsError && (
-          <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Cargando estadísticas…
-          </div>
-        )}
-
         <div className={cn("flex flex-col gap-4 md:gap-5", refreshing && dashboard && "opacity-60 transition-opacity")}>
-          {dashboard && show("sales") && <SalesSection dashboard={dashboard} />}
           {show("products") && (
             <ProductsSection dashboard={dashboard} catalog={catalog} pendingReturns={returns?.count ?? null} />
           )}
