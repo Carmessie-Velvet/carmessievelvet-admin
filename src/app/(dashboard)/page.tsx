@@ -11,10 +11,16 @@ import { timeAgo } from "@/lib/format-date";
 import { presetPeriod, type Period } from "@/lib/period";
 import { buildPendingCounts, buildWeekColumns } from "@/lib/today";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { PeriodPicker } from "@/components/today/PeriodPicker";
+import { PeriodRangeForm, PeriodSelect } from "@/components/today/PeriodPicker";
 import { PendingCard } from "@/components/today/PendingCard";
 import { ProductionByDate } from "@/components/today/ProductionByDate";
-import { PeopleSection, ProductsSection, SalesSection, ShippingSection } from "@/components/today/BusinessSections";
+import {
+  PeopleSection,
+  ProductsSection,
+  SalesKpis,
+  SalesSection,
+  ShippingSection,
+} from "@/components/today/BusinessSections";
 import { SectionHead } from "@/components/today/panels";
 import { Button } from "@/components/ui/button";
 import type { ApiOrder } from "@/types/orders";
@@ -46,12 +52,14 @@ const errorBox = "rounded-lg border border-destructive/30 bg-destructive/5 px-4 
 
 /**
  * Hoy (rediseño 2026-12): la pantalla de entrada, solo de Admin y Super Admin.
- * Hasta arriba Ventas con el periodo (2026-12-10: es lo que la clienta más
- * ve, como en el Dashboard de antes); luego lo que toca atender ahora
- * (devoluciones, lo que vence, guías y envíos por hacer) con la producción por
- * fecha de entrega; al final «Más del negocio» (productos, clientes y pagos,
- * envíos y devoluciones), con el mismo periodo. En teléfono son dos pestañas:
- * «Ventas y negocio» (la primera) y «Pendientes».
+ * Las tres cifras de ventas van justo debajo del título, con el periodo como
+ * menú a su derecha (2026-12-10: es lo que la clienta más ve, y así estaban en
+ * el Dashboard de antes); en teléfono también quedan arriba de las pestañas,
+ * así que se ven en las dos. Después la gráfica y las órdenes por estatus, lo
+ * que toca atender ahora (devoluciones, lo que vence, guías y envíos por
+ * hacer) con la producción por fecha de entrega, y al final «Más del negocio»
+ * (productos, clientes y pagos, envíos y devoluciones), con el mismo periodo.
+ * En teléfono son dos pestañas: «Ventas y negocio» (la primera) y «Pendientes».
  */
 export default function TodayPage() {
   const router = useRouter();
@@ -124,6 +132,7 @@ export default function TodayPage() {
 
   // ---- Cómo va el negocio: estadísticas del periodo ----
   const [period, setPeriod] = useState<Period>(() => presetPeriod("30"));
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [dashboard, setDashboard] = useState<ApiStatsDashboard | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   // Arranca en true para que la primera carga muestre el spinner; los cambios de
@@ -160,6 +169,7 @@ export default function TodayPage() {
   }, [period, statsKey, router]);
 
   function changePeriod(next: Period) {
+    setRangeOpen(false);
     setRefreshing(true);
     setPeriod(next);
   }
@@ -186,7 +196,48 @@ export default function TodayPage() {
 
   return (
     <div className="flex flex-col gap-3.5 md:gap-5">
-      <PageHeader title="Hoy" subtitle={dateLabel} />
+      {/* ---- Título con el periodo y, justo debajo, las cifras de ventas ---- */}
+      <div className="flex flex-col gap-2.5 md:gap-3">
+        <PageHeader
+          title="Hoy"
+          subtitle={dateLabel}
+          actions={
+            <PeriodSelect
+              period={period}
+              rangeOpen={rangeOpen}
+              onChange={changePeriod}
+              onOpenRange={() => setRangeOpen(true)}
+            />
+          }
+        />
+
+        {rangeOpen && <PeriodRangeForm onApply={changePeriod} />}
+
+        {statsError && (
+          <div className={cn(errorBox, "flex flex-wrap items-center justify-between gap-3")}>
+            <span>
+              <strong className="font-bold">No se pudieron cargar las estadísticas.</strong> Lo pendiente sigue
+              disponible. <span className="opacity-80">({statsError})</span>
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={retryStats}>
+              Volver a intentar
+            </Button>
+          </div>
+        )}
+
+        {!dashboard && !statsError && (
+          <div className="flex items-center justify-center gap-2 py-6 text-[13px] text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Cargando estadísticas…
+          </div>
+        )}
+
+        {dashboard && (
+          <div className={cn(refreshing && "opacity-60 transition-opacity")}>
+            <SalesKpis dashboard={dashboard} />
+          </div>
+        )}
+      </div>
 
       <div
         role="tablist"
@@ -213,37 +264,12 @@ export default function TodayPage() {
         ))}
       </div>
 
-      {/* ---- Ventas (hasta arriba) ---- */}
-      <div className={cn("flex flex-col gap-3 md:gap-3.5", pane !== "business" && "hidden md:flex")}>
-        <SectionHead title="Ventas" subtitle="Cuánto entra y en qué va cada orden. El periodo aplica a todo lo de esta pantalla." />
-
-        <PeriodPicker period={period} onChange={changePeriod} />
-
-        {statsError && (
-          <div className={cn(errorBox, "flex flex-wrap items-center justify-between gap-3")}>
-            <span>
-              <strong className="font-bold">No se pudieron cargar las estadísticas.</strong> Lo pendiente sigue
-              disponible. <span className="opacity-80">({statsError})</span>
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={retryStats}>
-              Volver a intentar
-            </Button>
-          </div>
-        )}
-
-        {!dashboard && !statsError && (
-          <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Cargando estadísticas…
-          </div>
-        )}
-
-        {dashboard && (
-          <div className={cn(refreshing && "opacity-60 transition-opacity")}>
-            <SalesSection dashboard={dashboard} head={false} />
-          </div>
-        )}
-      </div>
+      {/* ---- Ventas: la gráfica y las órdenes por estatus ---- */}
+      {dashboard && (
+        <div className={cn(pane !== "business" && "hidden md:block", refreshing && "opacity-60 transition-opacity")}>
+          <SalesSection dashboard={dashboard} />
+        </div>
+      )}
 
       {/* ---- Pendientes ---- */}
       <div className={cn("flex flex-col gap-3 md:gap-3.5", pane !== "pending" && "hidden md:flex")}>
