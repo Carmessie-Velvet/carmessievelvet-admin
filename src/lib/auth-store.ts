@@ -67,6 +67,24 @@ function createAuthStore() {
       loadOnce();
       return session?.tokens.accessToken ?? null;
     },
+    getRefreshToken(): string | null {
+      loadOnce();
+      return session?.tokens.refreshToken ?? null;
+    },
+    /**
+     * Guarda el par de tokens nuevo tras una renovación silenciosa, sin tocar
+     * al usuario. Devuelve `false` (y no guarda nada) si la sesión ya se cerró
+     * mientras la renovación estaba en vuelo: renovar no debe «resucitar» una
+     * sesión que la persona acaba de cerrar.
+     */
+    updateTokens(tokens: AuthSession["tokens"]): boolean {
+      loadOnce();
+      if (!session) return false;
+      session = { ...session, tokens };
+      persist();
+      emit();
+      return true;
+    },
   };
 }
 
