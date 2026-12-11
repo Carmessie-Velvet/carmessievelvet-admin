@@ -698,7 +698,7 @@ function OrdersView() {
         <Card className={cn("gap-3 px-4 py-3.5 transition-opacity", searching && "opacity-50")}>
           <div className="grid grid-cols-2 gap-2 md:hidden">{primarySelects}</div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+            <label className="flex min-w-0 flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
               Pagada desde
               <Input
                 type="date"
@@ -711,7 +711,7 @@ function OrdersView() {
                 className="h-10 md:h-9"
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
+            <label className="flex min-w-0 flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
               Hasta
               <Input
                 type="date"

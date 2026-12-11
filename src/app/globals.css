@@ -154,4 +154,20 @@
   html {
     @apply font-sans;
   }
+  /* Safari de iPhone le da a <input type="date"> un ancho mínimo propio: con dos
+     fechas lado a lado en el teléfono, cada una se sale de su columna, tapa a la de
+     al lado y la segunda se corta en el borde de la pantalla. Sin la apariencia
+     nativa obedece el ancho de su columna, y la fecha va a la izquierda como en
+     los demás campos. Solo en iPhone/iPad (`-webkit-touch-callout` solo existe
+     ahí), para no cambiar el selector de escritorio. */
+  @supports (-webkit-touch-callout: none) {
+    input[type="date"] {
+      -webkit-appearance: none;
+      appearance: none;
+      min-width: 0;
+    }
+    input[type="date"]::-webkit-date-and-time-value {
+      text-align: left;
+    }
+  }
 }

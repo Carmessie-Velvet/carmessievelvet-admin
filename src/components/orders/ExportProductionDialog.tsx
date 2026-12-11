@@ -124,7 +124,7 @@ export function ExportProductionDialog({
         <div className="flex flex-col gap-2 border-t border-border pt-4">
           <Label className="text-sm font-medium">Rango personalizado</Label>
           <div className="flex items-center gap-2">
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <Label htmlFor="export-from-date" className="text-xs font-normal text-muted-foreground">
                 Desde
               </Label>
@@ -136,7 +136,7 @@ export function ExportProductionDialog({
                 onChange={(e) => setFromDate(e.target.value)}
               />
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <Label htmlFor="export-to-date" className="text-xs font-normal text-muted-foreground">
                 Hasta
               </Label>
