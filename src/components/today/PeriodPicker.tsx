@@ -77,11 +77,11 @@ export function PeriodRangeForm({ onApply }: { onApply: (next: Period) => void }
         if (candidate) onApply(candidate);
       }}
     >
-      <label className="flex flex-col gap-0.5 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-1.5">
+      <label className="flex min-w-0 flex-col gap-0.5 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-1.5">
         Desde
         <input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} className={dateInput} />
       </label>
-      <label className="flex flex-col gap-0.5 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-1.5">
+      <label className="flex min-w-0 flex-col gap-0.5 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-1.5">
         Hasta
         <input
           type="date"
