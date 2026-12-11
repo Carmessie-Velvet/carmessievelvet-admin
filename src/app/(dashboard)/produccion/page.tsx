@@ -267,7 +267,7 @@ function ProductionView() {
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:items-center md:gap-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
             Pedidos hechos desde
             <Input
               type="date"
@@ -277,7 +277,7 @@ function ProductionView() {
               className="h-10 md:h-9 md:w-40"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted-foreground md:flex-row md:items-center md:gap-2">
             Hasta
             <Input
               type="date"
