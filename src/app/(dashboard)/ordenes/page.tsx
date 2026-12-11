@@ -20,15 +20,10 @@ import { useAuth } from "@/context/auth-context";
 import { canOperateOrders, canSeeBusinessFigures } from "@/lib/nav-access";
 import { formatCurrency } from "@/lib/format-currency";
 import { exportProductionReport } from "@/lib/export-production-report";
-import { dueInfo, matchesDueFilter, type DueFilter } from "@/lib/lead-time";
+import { matchesDueFilter, type DueFilter } from "@/lib/lead-time";
 import {
   compareByDue,
-  DUE_TEXT_CLASS,
-  guideSummary,
   isExpress,
-  itemVariantLabel,
-  nextActionFor,
-  orderPrimaryName,
   orderSizes,
   shippingKindLabel,
   TRANSFER_OPEN_STATUSES,
@@ -173,6 +168,21 @@ function paidDay(order: ApiOrder): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+/** Si la orden coincide con lo escrito en el buscador (`q` ya en minúsculas y sin espacios a los lados). */
+function matchesQuery(order: ApiOrder, q: string): boolean {
+  return [
+    order.orderNumber,
+    order.temporaryOrderNumber ?? "",
+    order.email ?? "",
+    order.shippingAddress?.fullName ?? order.customerName ?? "",
+    order.trackingNumber ?? "",
+    order.shipment?.trackingId ?? "",
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(q);
+}
+
 /**
  * La lista admite un enlace con la vista ya elegida — `/ordenes?vista=paid&envio=ex`
  * (así abren las tarjetas de «Hoy»). Sin parámetros, arranca en «Activas» y con las
@@ -306,27 +316,19 @@ function OrdersView() {
     return counts;
   }, [orders, ctx]);
 
+  // Buscar es para encontrar una orden concreta: con algo escrito en el buscador se
+  // busca en todas, sin importar la vista, el tipo de envío ni los filtros.
+  const searchTerm = query.trim().toLowerCase();
+  const searching = searchTerm.length > 0;
+
   const filtered = useMemo(() => {
     const viewDef = VIEWS.find((v) => v.key === view) ?? VIEWS[0];
-    const q = query.trim().toLowerCase();
     return (orders ?? [])
       .filter((o) => {
+        if (searchTerm) return matchesQuery(o, searchTerm);
         if (!viewDef.test(o, ctx)) return false;
         if (shipFilter === "ex" && !isExpress(o)) return false;
         if (shipFilter === "std" && isExpress(o)) return false;
-        if (q) {
-          const hay = [
-            o.orderNumber,
-            o.temporaryOrderNumber ?? "",
-            o.email ?? "",
-            o.shippingAddress?.fullName ?? o.customerName ?? "",
-            o.trackingNumber ?? "",
-            o.shipment?.trackingId ?? "",
-          ]
-            .join(" ")
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
         if (!matchesDueFilter(o, dueFilter, now)) return false;
         if (productFilter !== "ALL" && !o.items.some((i) => i.productName === productFilter)) return false;
         if (sizeFilter !== "ALL" && !orderSizes(o).includes(sizeFilter)) return false;
@@ -359,7 +361,7 @@ function OrdersView() {
     view,
     sort,
     shipFilter,
-    query,
+    searchTerm,
     dueFilter,
     productFilter,
     sizeFilter,
@@ -422,7 +424,9 @@ function OrdersView() {
   }
 
   function openOrder(order: ApiOrder) {
-    const viewLabel = VIEWS.find((v) => v.key === view)?.label ?? "Órdenes";
+    const viewLabel = searching
+      ? `Búsqueda «${query.trim()}»`
+      : (VIEWS.find((v) => v.key === view)?.label ?? "Órdenes");
     // Las flechas del detalle recorren exactamente esta lista, con su filtro.
     saveOrdersNav({
       items: filtered.map((o) => ({ id: o.id, folio: o.orderNumber })),
@@ -600,12 +604,14 @@ function OrdersView() {
 
       <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:gap-2 md:overflow-visible md:px-0">
         {VIEWS.filter((v) => v.key !== "returns" || canOperate).map((v) => {
-          const on = view === v.key;
+          // Mientras se busca no aplica ninguna vista; elegir una borra la búsqueda.
+          const on = !searching && view === v.key;
           return (
             <button
               key={v.key}
               type="button"
               onClick={() => {
+                setQuery("");
                 setView(v.key);
                 resetPaging();
               }}
@@ -613,7 +619,8 @@ function OrdersView() {
                 "h-9 shrink-0 rounded-full border px-3 text-[13px] font-bold transition-colors md:h-8",
                 on
                   ? "border-primary bg-primary text-primary-foreground"
-                  : "border-line bg-card hover:bg-muted"
+                  : "border-line bg-card hover:bg-muted",
+                searching && "text-muted-foreground"
               )}
             >
               {v.label} · {viewCounts[v.key]}
@@ -623,7 +630,12 @@ function OrdersView() {
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="grid w-full grid-cols-3 gap-1 rounded-xl bg-muted p-1 md:inline-flex md:w-auto">
+        <div
+          className={cn(
+            "grid w-full grid-cols-3 gap-1 rounded-xl bg-muted p-1 transition-opacity md:inline-flex md:w-auto",
+            searching && "opacity-50"
+          )}
+        >
           {SHIP_OPTIONS.map((s) => {
             const on = shipFilter === s.key;
             return (
@@ -631,6 +643,7 @@ function OrdersView() {
                 key={s.key}
                 type="button"
                 onClick={() => {
+                  setQuery("");
                   setShipFilter(s.key);
                   resetPaging();
                 }}
@@ -671,7 +684,9 @@ function OrdersView() {
             className="h-10 pl-9 md:h-9"
           />
         </div>
-        <div className="hidden items-center gap-2 md:flex">{primarySelects}</div>
+        <div className={cn("hidden items-center gap-2 transition-opacity md:flex", searching && "opacity-50")}>
+          {primarySelects}
+        </div>
         <Button
           type="button"
           variant="outline"
@@ -705,7 +720,7 @@ function OrdersView() {
       </div>
 
       {showMore && (
-        <Card className="gap-3 px-4 py-3.5">
+        <Card className={cn("gap-3 px-4 py-3.5 transition-opacity", searching && "opacity-50")}>
           <div className="grid grid-cols-2 gap-2 md:hidden">{primarySelects}</div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -823,6 +838,25 @@ function OrdersView() {
         </Card>
       )}
 
+      {searching && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+          <span>
+            Buscando en <strong className="font-bold text-foreground">todas las órdenes</strong>, sin la vista ni los
+            filtros.
+          </span>
+          <button
+            type="button"
+            className="font-bold text-primary underline-offset-2 hover:underline"
+            onClick={() => {
+              setQuery("");
+              resetPaging();
+            }}
+          >
+            Borrar búsqueda
+          </button>
+        </p>
+      )}
+
       {selected.size > 0 && (
         <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-chip-plum px-3.5 py-2.5 shadow-sm">
           <span className="mr-auto text-sm font-bold text-chip-plum-fg">
@@ -858,158 +892,84 @@ function OrdersView() {
       <Card className="overflow-hidden py-0">
         {filtered.length === 0 ? (
           <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-            {orders && orders.length === 0 ? "Todavía no hay órdenes." : "Ninguna orden coincide con la búsqueda o el filtro."}
+            {orders && orders.length === 0
+              ? "Todavía no hay órdenes."
+              : searching
+                ? `Ninguna orden coincide con «${query.trim()}».`
+                : "Ninguna orden coincide con el filtro."}
           </p>
         ) : (
-          <>
-            {/* Escritorio: tabla */}
-            <div className="hidden md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
-                    <TableHead className="w-10">
-                      <Checkbox
-                        aria-label="Seleccionar todas las de esta página"
-                        checked={allOnPageSelected}
-                        onCheckedChange={togglePage}
-                      />
-                    </TableHead>
-                    <TableHead>Orden y clienta</TableHead>
-                    <TableHead>Piezas</TableHead>
-                    <TableHead>Envío</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Entrega prometida</TableHead>
-                    {canOperate && <TableHead>Siguiente paso</TableHead>}
-                    <TableHead className="text-right">Total</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pageRows.map((order) => {
-                    const due = dueInfo(order, now);
-                    const next = nextActionFor(order, pendingReturnIds.has(order.id));
-                    const first = order.items[0];
-                    const isSel = selected.has(order.id);
-                    return (
-                      <TableRow
-                        key={order.id}
-                        className={cn("cursor-pointer", isSel && "bg-chip-plum/50")}
-                        onClick={() => openOrder(order)}
-                      >
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <Checkbox
-                            aria-label={`Seleccionar ${order.orderNumber}`}
-                            checked={isSel}
-                            onCheckedChange={() => toggleOne(order.id)}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <p className="font-extrabold">{order.orderNumber}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {order.shippingAddress?.fullName ?? order.customerName ?? "—"} · {orderedOn(order, now)}
-                          </p>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Thumb src={first?.productImage} alt={first?.productName ?? ""} />
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
-                              {first && (
-                                <p className="truncate text-xs text-muted-foreground">
-                                  {itemVariantLabel(first)} · {first.quantity}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
-                            {shippingKindLabel(order)}
-                          </StatusChip>
-                          <p className="mt-1 text-xs text-muted-foreground">{guideSummary(order)}</p>
-                        </TableCell>
-                        <TableCell>
-                          <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
-                        </TableCell>
-                        <TableCell>
-                          {due ? (
-                            <span className={cn("text-[13px] font-bold", DUE_TEXT_CLASS[due.tone])}>{due.label}</span>
-                          ) : (
-                            <span className="text-[13px] text-muted-foreground">
-                              {order.status === "PENDING" ? "Aún sin pagar" : "—"}
-                            </span>
-                          )}
-                        </TableCell>
-                        {canOperate && (
-                          <TableCell>
-                            {next.action ? (
-                              <span className="text-[13px] font-bold text-primary">{next.action}</span>
-                            ) : (
-                              <span className="text-[13px] text-muted-foreground">{next.note}</span>
-                            )}
-                          </TableCell>
-                        )}
-                        <TableCell className="text-right font-bold">{formatCurrency(order.total)}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-
-            {/* Teléfono: una tarjeta por orden */}
-            <ul className="divide-y divide-border md:hidden">
+          /* Una fila por orden, con lo justo para ubicarla (como la lista de antes del
+             rediseño). Lo demás —piezas, entrega prometida, guía, siguiente paso— está
+             al abrirla. En teléfono la clienta va bajo el folio, el envío bajo el
+             estado y la fecha bajo el total, para que quepa sin deslizar de lado. */
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="w-9 pl-3 md:w-10 md:pl-4">
+                  <Checkbox
+                    aria-label="Seleccionar todas las de esta página"
+                    checked={allOnPageSelected}
+                    onCheckedChange={togglePage}
+                  />
+                </TableHead>
+                <TableHead>Orden</TableHead>
+                <TableHead className="hidden md:table-cell">Clienta</TableHead>
+                <TableHead className="hidden md:table-cell">Envío</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead className="text-right md:text-left">Total</TableHead>
+                <TableHead className="hidden pr-4 md:table-cell">Fecha</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {pageRows.map((order) => {
-                const due = dueInfo(order, now);
-                const next = nextActionFor(order, pendingReturnIds.has(order.id));
-                const first = order.items[0];
                 const isSel = selected.has(order.id);
+                const customer = order.shippingAddress?.fullName ?? order.customerName ?? "—";
                 return (
-                  <li key={order.id} className={cn("flex gap-3 px-4 py-3", isSel && "bg-chip-plum/50")}>
-                    <Checkbox
-                      className="mt-1 size-5"
-                      aria-label={`Seleccionar ${order.orderNumber}`}
-                      checked={isSel}
-                      onCheckedChange={() => toggleOne(order.id)}
-                    />
-                    <button type="button" className="flex min-w-0 flex-1 flex-col gap-1.5 text-left" onClick={() => openOrder(order)}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate">
-                          <span className="font-extrabold">{order.orderNumber}</span>
-                          <span className="text-xs text-muted-foreground"> · {orderedOn(order, now)}</span>
-                        </span>
-                        <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
-                      </div>
-                      <div className="flex items-center gap-2.5">
-                        <Thumb src={first?.productImage} alt={first?.productName ?? ""} />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-bold">{orderPrimaryName(order)}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {first ? `${itemVariantLabel(first)} · ${first.quantity} · ` : ""}
-                            {order.shippingAddress?.fullName ?? order.customerName ?? "—"}
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-sm font-bold">{formatCurrency(order.total)}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span
-                          className={cn(
-                            "text-xs font-bold",
-                            isExpress(order) ? "text-chip-blue-fg" : "text-muted-foreground"
-                          )}
-                        >
-                          {shippingKindLabel(order)}
-                        </span>
-                        {due && <span className={cn("text-[13px] font-bold", DUE_TEXT_CLASS[due.tone])}>{due.label}</span>}
-                        {canOperate && next.action && (
-                          <span className="ml-auto text-[13px] font-bold text-primary">{next.action}</span>
-                        )}
-                      </div>
-                    </button>
-                  </li>
+                  <TableRow
+                    key={order.id}
+                    tabIndex={0}
+                    className={cn("cursor-pointer", isSel && "bg-chip-plum/50")}
+                    onClick={() => openOrder(order)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") openOrder(order);
+                    }}
+                  >
+                    <TableCell className="pl-3 md:pl-4" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        aria-label={`Seleccionar ${order.orderNumber}`}
+                        checked={isSel}
+                        onCheckedChange={() => toggleOne(order.id)}
+                      />
+                    </TableCell>
+                    <TableCell className="py-2.5">
+                      <p className="font-extrabold">{order.orderNumber}</p>
+                      <p className="max-w-32 truncate text-xs text-muted-foreground md:hidden">{customer}</p>
+                    </TableCell>
+                    <TableCell className="hidden max-w-56 truncate text-muted-foreground md:table-cell">
+                      {customer}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
+                        {shippingKindLabel(order)}
+                      </StatusChip>
+                    </TableCell>
+                    <TableCell>
+                      <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
+                      <p className="mt-1 text-xs text-muted-foreground md:hidden">{shippingKindLabel(order)}</p>
+                    </TableCell>
+                    <TableCell className="text-right md:text-left">
+                      <p className="font-bold">{formatCurrency(order.total)}</p>
+                      <p className="text-xs text-muted-foreground md:hidden">{orderedOn(order, now)}</p>
+                    </TableCell>
+                    <TableCell className="hidden pr-4 text-muted-foreground md:table-cell">
+                      {orderedOn(order, now)}
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </ul>
-          </>
+            </TableBody>
+          </Table>
         )}
       </Card>
 
@@ -1110,17 +1070,6 @@ function SortMenu({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-function Thumb({ src, alt }: { src?: string; alt: string }) {
-  return (
-    <div className="size-10 shrink-0 overflow-hidden rounded-lg bg-muted md:size-11">
-      {src && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={alt} className="h-full w-full object-cover" />
-      )}
-    </div>
   );
 }
 
