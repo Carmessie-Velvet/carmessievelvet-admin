@@ -53,17 +53,26 @@ function KpiTile({
 
 const GRANULARITY_LABEL = { day: "día", week: "semana", month: "mes" } as const;
 
-/** Las cifras de ventas. Sin `head` cuando la página ya pinta el título (Hoy lo trae arriba, junto al periodo). */
-export function SalesSection({ dashboard, head = true }: { dashboard: ApiStatsDashboard; head?: boolean }) {
+/**
+ * Las tres cifras de ventas del periodo. «Hoy» las pinta justo debajo del
+ * título (2026-12, a pedido de la clienta, como en el Dashboard de antes), en
+ * teléfono también arriba de las pestañas.
+ */
+export function SalesKpis({ dashboard }: { dashboard: ApiStatsDashboard }) {
+  return (
+    <div className="grid grid-cols-3 gap-2 md:gap-3">
+      <KpiTile label="Ingresos netos" metric={dashboard.summary.netRevenue} money hero />
+      <KpiTile label="Órdenes pagadas" metric={dashboard.summary.orders} />
+      <KpiTile label="Ticket promedio" metric={dashboard.summary.averageOrderValue} money />
+    </div>
+  );
+}
+
+/** La gráfica de ventas y las órdenes por estatus; las cifras van aparte, en `SalesKpis`. */
+export function SalesSection({ dashboard }: { dashboard: ApiStatsDashboard }) {
   const withOrders = dashboard.ordersByStatus.filter((s) => s.orders > 0);
   return (
     <section className="flex flex-col gap-2.5 md:gap-3">
-      {head && <SectionHead title="Ventas" subtitle="Cuánto entra y en qué va cada orden." />}
-      <div className="grid grid-cols-3 gap-2 md:gap-3">
-        <KpiTile label="Ingresos netos" metric={dashboard.summary.netRevenue} money hero />
-        <KpiTile label="Órdenes pagadas" metric={dashboard.summary.orders} />
-        <KpiTile label="Ticket promedio" metric={dashboard.summary.averageOrderValue} money />
-      </div>
       <div className="grid grid-cols-1 gap-2.5 md:gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel
           title="Ventas"
