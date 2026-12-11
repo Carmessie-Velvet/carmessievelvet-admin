@@ -1442,8 +1442,8 @@ function OrderDetail({ orderId }: { orderId: string }) {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6">
-          {/* Clienta */}
-          <SectionCard title="Clienta">
+          {/* Clienta y envío: una sola tarjeta, para copiar los datos de contacto y la dirección de un vistazo (guías de Correos). */}
+          <SectionCard title="Clienta y envío">
             <div className="flex flex-col gap-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-extrabold">{order.shippingAddress?.fullName ?? order.customerName ?? "—"}</p>
@@ -1460,8 +1460,46 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 </p>
               )}
             </div>
-            {(canEditEmail || canResendEmail) && (
-              <div className="flex flex-col gap-2">
+
+            <div className="flex flex-col gap-3 border-t border-border pt-3">
+              <p className="text-[11px] font-extrabold tracking-wide text-muted-foreground uppercase">Envío a</p>
+              {order.shippingAddress ? (
+                <>
+                  <div className="flex flex-col gap-0.5 text-sm">
+                    <p>
+                      {order.shippingAddress.street} {order.shippingAddress.extNumber}
+                      {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""},{" "}
+                      {order.shippingAddress.suburb}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode} · CP{" "}
+                      {order.shippingAddress.postalCode}
+                      {order.shippingAddress.country ? ` · ${order.shippingAddress.country}` : ""}
+                    </p>
+                    {order.shippingAddress.reference && (
+                      <p className="text-muted-foreground">Referencia: {order.shippingAddress.reference}</p>
+                    )}
+                  </div>
+                  <Button type="button" variant="outline" className="h-9 md:h-8 w-fit gap-1.5" onClick={copyAddress}>
+                    <Copy className="size-4" />
+                    Copiar dirección
+                  </Button>
+                  <div className="text-sm">
+                    <p className="font-bold">Método {order.shippingMethod}</p>
+                    {order.shippingMethodDescription && (
+                      <p className="text-muted-foreground">{order.shippingMethodDescription}</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Aún sin dirección de envío (se captura al liquidar el saldo).
+                </p>
+              )}
+            </div>
+
+            {(canEditEmail || canResendEmail || unpaid) && (
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
                 {canResendEmail && (
                   <Button
                     type="button"
@@ -1486,49 +1524,12 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     Corregir correo
                   </Button>
                 )}
+                {unpaid && (
+                  <p className="text-xs text-muted-foreground">Mientras no pague no hay correo que reenviar.</p>
+                )}
               </div>
             )}
-            {unpaid && (
-              <p className="text-xs text-muted-foreground">Mientras no pague no hay correo que reenviar.</p>
-            )}
           </SectionCard>
-
-          {/* Envío a */}
-          {order.shippingAddress ? (
-          <SectionCard title="Envío a">
-            <div className="flex flex-col gap-0.5 text-sm">
-              <p>
-                {order.shippingAddress.street} {order.shippingAddress.extNumber}
-                {order.shippingAddress.intNumber ? `, Int. ${order.shippingAddress.intNumber}` : ""},{" "}
-                {order.shippingAddress.suburb}
-              </p>
-              <p className="text-muted-foreground">
-                {order.shippingAddress.city}, {order.shippingAddress.state ?? order.shippingAddress.stateCode} · CP{" "}
-                {order.shippingAddress.postalCode}
-                {order.shippingAddress.country ? ` · ${order.shippingAddress.country}` : ""}
-              </p>
-              {order.shippingAddress.reference && (
-                <p className="text-muted-foreground">Referencia: {order.shippingAddress.reference}</p>
-              )}
-            </div>
-            <Button type="button" variant="outline" className="h-9 md:h-8 w-fit gap-1.5" onClick={copyAddress}>
-              <Copy className="size-4" />
-              Copiar dirección
-            </Button>
-            <div className="border-t border-border pt-3 text-sm">
-              <p className="font-bold">Método {order.shippingMethod}</p>
-              {order.shippingMethodDescription && (
-                <p className="text-muted-foreground">{order.shippingMethodDescription}</p>
-              )}
-            </div>
-          </SectionCard>
-          ) : (
-            <SectionCard title="Envío a">
-              <p className="text-sm text-muted-foreground">
-                Aún sin dirección de envío (se captura al liquidar el saldo).
-              </p>
-            </SectionCard>
-          )}
 
           {/* Pago */}
           <SectionCard title="Pago">
