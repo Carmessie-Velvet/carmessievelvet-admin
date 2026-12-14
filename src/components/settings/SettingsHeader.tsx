@@ -8,11 +8,12 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/configuracion", label: "Tienda y horario" },
   { href: "/envios-automatizados", label: "Envíos y guías" },
+  { href: "/guia-de-tallas", label: "Guía de tallas" },
   { href: "/usuarios", label: "Equipo y roles" },
 ] as const;
 
 /**
- * El encabezado de las tres pantallas de Ajustes (rediseño 2026-12): el mismo
+ * El encabezado de las pantallas de Ajustes (rediseño 2026-12): el mismo
  * título y, debajo, las pestañas para pasar de una a otra. Cada pestaña es su
  * propia dirección (no un estado dentro de una pantalla), así que los enlaces
  * de siempre — `/usuarios`, `/envios-automatizados` — siguen funcionando.
