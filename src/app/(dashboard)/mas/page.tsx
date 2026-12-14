@@ -15,6 +15,7 @@ const MORE_LINKS = [
   { href: "/inicio", label: "Portada y reseñas", hint: "Portada, banner y reseñas" },
   { href: "/configuracion", label: "Tienda y horario", hint: "Nombre, logo y días de pedidos" },
   { href: "/envios-automatizados", label: "Envíos y guías", hint: "Saldo, origen y paquetes" },
+  { href: "/guia-de-tallas", label: "Guía de tallas", hint: "Medidas que da el asistente de WhatsApp" },
   { href: "/usuarios", label: "Equipo y roles", hint: "Quién tiene acceso y con qué rol" },
 ];
 
