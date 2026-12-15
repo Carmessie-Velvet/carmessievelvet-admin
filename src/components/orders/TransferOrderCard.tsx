@@ -24,23 +24,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SectionIcon } from "@/components/ui/section-icon";
+import { ReceiptPreview } from "@/components/orders/ReceiptPreview";
 import { ReceiptViewerDialog } from "@/components/orders/ReceiptViewerDialog";
+import { TransferProgress } from "@/components/orders/TransferProgress";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { formatPhone } from "@/lib/conversation-view";
 import { formatCurrency } from "@/lib/format-currency";
 import { channelLabel } from "@/lib/order-view";
+import { transferNextStep, transferStepIndex } from "@/lib/transfer-flow";
+import { cn } from "@/lib/utils";
 import { orderService } from "@/services/order-service";
 import type { ApiOrder, ApiOrderLink, ApiOrderPayment } from "@/types/orders";
-
-const OPEN_STATUSES = [
-  "PENDING_APPROVAL",
-  "AWAITING_DEPOSIT",
-  "DEPOSIT_UNDER_REVIEW",
-  "RESERVED",
-  "READY",
-  "BALANCE_UNDER_REVIEW",
-];
 
 const KIND_LABEL = { DEPOSIT: "Anticipo", BALANCE: "Saldo" } as const;
 const PAYMENT_STATUS_LABEL = {
@@ -72,6 +67,11 @@ interface TransferOrderCardProps {
  * rechazar), marcar listo, regenerar el enlace y cancelar con reembolso
  * manual. Reemplaza al control de estatus genérico mientras el apartado está
  * abierto: sus transiciones son las del flujo, no un estatus libre.
+ *
+ * Mientras está abierto se arma como un pedido normal: la barra de avance de sus
+ * cinco momentos y la tarjeta «Siguiente paso» (`lib/transfer-flow.ts`) con lo
+ * que toca en ese momento — con el comprobante a la vista y las acciones
+ * grandes cuando hay que validar un pago —, y debajo el detalle de pagos y plazos.
  */
 export function TransferOrderCard({ order, canOperate, onOrderChange }: TransferOrderCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,7 +86,6 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
   const { confirm } = useConfirmDialog();
 
   const payments = order.payments ?? [];
-  const isOpen = OPEN_STATUSES.includes(order.status);
   // Lo registró el asistente de WhatsApp y la clienta aún no sabe de él: sin enlace ni avisos hasta confirmarlo.
   const isDraft = order.status === "PENDING_APPROVAL";
 
@@ -184,7 +183,110 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
     }
   }
 
+  const stepIndex = transferStepIndex(order.status);
+  const next = transferNextStep(order, canOperate);
+  const reviewing = next?.reviewing ?? null;
+  const tone = next?.tone ?? "light";
+  // Los botones de la tarjeta se adaptan al fondo: blanco sobre el vino de «te toca», contorno sobre el rojo de «atrasado».
+  const primaryCls = tone === "dark" ? "bg-white text-primary hover:bg-white/90" : "";
+  const quietCls =
+    tone === "dark"
+      ? "border-white/40 bg-transparent text-inherit hover:bg-white/10 hover:text-inherit"
+      : tone === "alert"
+        ? "border-current/30 bg-transparent text-inherit hover:bg-black/5 hover:text-inherit"
+        : "";
+  const big = "h-11 px-5 text-sm font-bold";
+
   return (
+    <>
+      {stepIndex !== null && (
+        <Card className="px-4 py-3 md:px-5">
+          <TransferProgress stepIndex={stepIndex} />
+        </Card>
+      )}
+
+      {next && (
+        <section
+          aria-label="Siguiente paso"
+          className={cn(
+            "flex flex-col gap-2.5 rounded-2xl border px-4 py-4 md:px-5",
+            tone === "dark" && "border-primary bg-primary text-primary-foreground",
+            tone === "alert" && "border-chip-red-fg/20 bg-chip-red text-chip-red-fg",
+            tone === "light" && "border-border bg-card"
+          )}
+        >
+          <p className="text-[11px] font-extrabold tracking-wide uppercase opacity-80">{next.kicker}</p>
+          <h2 className="text-lg leading-snug font-black tracking-tight md:text-xl">{next.title}</h2>
+          <p className="max-w-prose text-[13px] leading-relaxed opacity-90 md:text-sm">{next.body}</p>
+
+          {canOperate && reviewing && (
+            <>
+              <ReceiptPreview
+                orderId={order.id}
+                paymentId={reviewing.id}
+                mime={reviewing.receiptMime}
+                onOpen={() => setViewing(reviewing)}
+              />
+              <p className="text-xs opacity-80">
+                Subido {formatDate(reviewing.submittedAt)}
+                {reviewing.kind === "BALANCE" &&
+                  ` · incluye envío ${formatCurrency(reviewing.shipping)} y recargo ${formatCurrency(reviewing.lateFee)}`}
+              </p>
+            </>
+          )}
+
+          {canOperate && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {isDraft && (
+                <>
+                  <Button className={cn(big, primaryCls)} disabled={busy !== null} onClick={() => void confirmDraft()}>
+                    Confirmar apartado
+                  </Button>
+                  <Button variant="outline" className={cn(big, quietCls)} disabled={busy !== null} onClick={() => setCancelOpen(true)}>
+                    Rechazar apartado
+                  </Button>
+                </>
+              )}
+              {reviewing && (
+                <>
+                  <Button className={cn(big, primaryCls)} disabled={busy !== null} onClick={() => void approve(reviewing)}>
+                    {reviewing.kind === "DEPOSIT" ? "Aprobar anticipo" : "Aprobar liquidación"}
+                  </Button>
+                  <Button variant="outline" className={cn(big, quietCls)} disabled={busy !== null} onClick={() => setRejectTarget(reviewing)}>
+                    Rechazar comprobante
+                  </Button>
+                </>
+              )}
+              {order.status === "RESERVED" && (
+                <Button className={cn(big, primaryCls)} disabled={busy !== null} onClick={() => void markReady()}>
+                  Pieza lista · pedir liquidación
+                </Button>
+              )}
+            </div>
+          )}
+
+          {/* Lo que casi nunca hace falta, a un lado de la acción principal. */}
+          {canOperate && !isDraft && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className={quietCls} disabled={busy !== null} onClick={() => void regenerate()}>
+                Regenerar enlace
+              </Button>
+              <Button
+                variant={tone === "light" ? "destructive" : "outline"}
+                size="sm"
+                className={tone === "light" ? "" : quietCls}
+                disabled={busy !== null}
+                onClick={() => setCancelOpen(true)}
+              >
+                Cancelar apartado
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {link && <LinkNotice link={link} />}
+
     <Card>
       <CardHeader>
         <div className="flex items-center gap-3">
@@ -199,15 +301,6 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
-        {isDraft && (
-          <div className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-3">
-            <p className="font-medium">Por confirmar</p>
-            <p className="text-xs text-muted-foreground">
-              Lo registró el asistente de WhatsApp a petición de la clienta. Revisa las piezas y el total: al confirmarlo se genera su enlace, se
-              le mandan los datos para el anticipo y empieza a correr su plazo. Si no procede, recházalo: no se le avisa.
-            </p>
-          </div>
-        )}
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
           <Fact label="Anticipo" value={order.depositAmount !== undefined ? formatCurrency(order.depositAmount) : "—"} />
           {(order.lateFee ?? 0) > 0 && <Fact label="Recargo acumulado" value={formatCurrency(order.lateFee ?? 0)} />}
@@ -261,12 +354,6 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
                         <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setViewing(p)}>
                           <Eye className="size-3.5" /> Ver
                         </Button>
-                        {p.status === "UNDER_REVIEW" && (
-                          <>
-                            <Button size="sm" disabled={busy !== null} onClick={() => void approve(p)}>Aprobar</Button>
-                            <Button size="sm" variant="destructive" disabled={busy !== null} onClick={() => setRejectTarget(p)}>Rechazar</Button>
-                          </>
-                        )}
                       </div>
                     )}
                   </td>
@@ -276,25 +363,8 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
           </table>
         </div>
 
-        {canOperate && isOpen && (
-          <div className="flex flex-wrap gap-2">
-            {isDraft && (
-              <Button disabled={busy !== null} onClick={() => void confirmDraft()}>Confirmar apartado</Button>
-            )}
-            {order.status === "RESERVED" && (
-              <Button disabled={busy !== null} onClick={() => void markReady()}>Pieza lista · pedir liquidación</Button>
-            )}
-            {!isDraft && (
-              <Button variant="outline" disabled={busy !== null} onClick={() => void regenerate()}>Regenerar enlace</Button>
-            )}
-            <Button variant="destructive" disabled={busy !== null} onClick={() => setCancelOpen(true)}>
-              {isDraft ? "Rechazar apartado" : "Cancelar apartado"}
-            </Button>
-          </div>
-        )}
-
-        {link && <LinkNotice link={link} />}
       </CardContent>
+    </Card>
 
       <ReceiptViewerDialog
         open={!!viewing}
@@ -351,7 +421,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </>
   );
 }
 
