@@ -144,6 +144,8 @@ export interface OrderService {
   approvePayment(orderId: string, paymentId: string): Promise<ApiOrder>;
   rejectPayment(orderId: string, paymentId: string, reason: string): Promise<ApiOrder>;
   markOrderReady(id: string): Promise<ApiOrder>;
+  /** Confirma un apartado que registró el asistente (por confirmar): emite el enlace (una sola vez) y avisa a la clienta. */
+  confirmOrderDraft(id: string): Promise<{ order: ApiOrder; link: ApiOrderLink }>;
   /** Cancela un apartado abierto: no toca Stripe; el reembolso manual solo se registra. */
   cancelTransferOrder(id: string, payload: CancelTransferOrderPayload): Promise<ApiOrder>;
 }
@@ -183,6 +185,10 @@ export class RestOrderService implements OrderService {
       method: "POST",
       body: JSON.stringify({ reason }),
     });
+  }
+
+  confirmOrderDraft(id: string) {
+    return apiFetch<{ order: ApiOrder; link: ApiOrderLink }>(`/v1/orders/${id}/confirm`, { method: "POST" });
   }
 
   markOrderReady(id: string) {

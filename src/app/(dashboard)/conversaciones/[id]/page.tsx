@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Bot, Clock, Loader2, Send } from "lucide-react";
+import { ArrowLeft, Bot, Clock, Loader2, Package, Send } from "lucide-react";
 import { assistantService } from "@/services/assistant-service";
 import { ApiError } from "@/lib/api-client";
 import { usePanelCounts } from "@/context/panel-counts-context";
@@ -23,7 +23,7 @@ import { formatWhen } from "@/lib/format-date";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatusChip } from "@/components/ui/status-chip";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import type { ApiConversationDetail, ApiConversationMessage } from "@/types/assistant";
@@ -148,12 +148,22 @@ export default function ConversationPage() {
           </span>
         }
         actions={
-          conversation.mode !== "BOT" && (
-            <Button variant="outline" onClick={handleReturnToBot} disabled={returning}>
-              {returning ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Bot className="size-4" aria-hidden="true" />}
-              Devolver al asistente
-            </Button>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {/* La lista de órdenes busca por teléfono sin importar la lada ni cómo se tecleó: bastan los últimos 10 dígitos. */}
+            <Link
+              href={`/ordenes?vista=all&buscar=${encodeURIComponent(conversation.phone.replace(/\D/g, "").slice(-10))}`}
+              className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}
+            >
+              <Package className="size-4" aria-hidden="true" />
+              Ver pedidos y apartados
+            </Link>
+            {conversation.mode !== "BOT" && (
+              <Button variant="outline" onClick={handleReturnToBot} disabled={returning}>
+                {returning ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Bot className="size-4" aria-hidden="true" />}
+                Devolver al asistente
+              </Button>
+            )}
+          </div>
         }
       />
 
