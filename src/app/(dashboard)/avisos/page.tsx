@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BellOff, ChevronRight, ClipboardCheck, ClockAlert, MessageCircle, PackageCheck, RefreshCw, Undo2, type LucideIcon } from "lucide-react";
+import { BellOff, ChevronRight, ClipboardCheck, ClockAlert, MessageCircle, RefreshCw, Undo2, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/auth-context";
@@ -52,14 +52,6 @@ export default function AvisosPage() {
       title: plural(counts.receiptsToReview, "comprobante por validar", "comprobantes por validar"),
       hint: "La clienta ya transfirió el anticipo o el saldo: revisa el comprobante y apruébalo o recházalo.",
       href: "/ordenes?vista=layaway&etapa=comprobantes",
-    },
-    operatesOrders && {
-      key: "drafts",
-      count: counts.draftOrders,
-      icon: PackageCheck,
-      title: plural(counts.draftOrders, "apartado por confirmar", "apartados por confirmar"),
-      hint: "Los registró el asistente de WhatsApp. La clienta no recibe su enlace hasta que lo confirmes.",
-      href: "/ordenes?vista=layaway&etapa=confirmar",
     },
     operatesOrders && {
       key: "overdue",

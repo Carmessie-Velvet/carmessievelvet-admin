@@ -212,18 +212,12 @@ export function compareByDue(a: ApiOrder, b: ApiOrder, now: Date): number {
  * avisos del panel y lo que filtra `/ordenes?vista=layaway&etapa=…`, así el
  * número de la campana y la lista que abre siempre coinciden.
  */
-export type TransferStage = "confirmar" | "comprobantes" | "vencidas";
+export type TransferStage = "comprobantes" | "vencidas";
 
 export const TRANSFER_STAGE_LABEL: Record<TransferStage, string> = {
-  confirmar: "Por confirmar",
   comprobantes: "Comprobantes por validar",
   vencidas: "Liquidación vencida",
 };
-
-/** Lo registró el asistente y una persona aún no lo confirma (la clienta ni sabe de él). */
-export function isTransferDraft(order: Pick<ApiOrder, "status" | "paymentMode">): boolean {
-  return order.paymentMode === "TRANSFER" && order.status === "PENDING_APPROVAL";
-}
 
 /** La clienta ya subió un comprobante (del anticipo o del saldo) y falta aprobarlo o rechazarlo. */
 export function hasReceiptToReview(order: Pick<ApiOrder, "status" | "paymentMode">): boolean {
@@ -248,8 +242,6 @@ export function isBalanceOverdue(
 
 export function matchesTransferStage(order: ApiOrder, stage: TransferStage, now: Date = new Date()): boolean {
   switch (stage) {
-    case "confirmar":
-      return isTransferDraft(order);
     case "comprobantes":
       return hasReceiptToReview(order);
     case "vencidas":
@@ -258,5 +250,5 @@ export function matchesTransferStage(order: ApiOrder, stage: TransferStage, now:
 }
 
 export function parseTransferStage(value: string | null): TransferStage | null {
-  return value === "confirmar" || value === "comprobantes" || value === "vencidas" ? value : null;
+  return value === "comprobantes" || value === "vencidas" ? value : null;
 }

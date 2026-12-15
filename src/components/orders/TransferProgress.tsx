@@ -2,9 +2,9 @@ import { TRANSFER_STEPS } from "@/lib/transfer-flow";
 import { cn } from "@/lib/utils";
 
 /**
- * Las barras de avance de un apartado abierto: en cuál de los cinco momentos va y
+ * Las barras de avance de un apartado abierto: en cuál de los cuatro momentos va y
  * quién mueve cada uno. Mismo estilo que `OrderProgress` de un pedido normal; en
- * teléfono los cinco nombres no caben en una fila, así que ahí solo se nombra el
+ * teléfono los nombres no caben en una fila, así que ahí solo se nombra el
  * momento actual debajo de las barras.
  */
 export function TransferProgress({ stepIndex }: { stepIndex: number }) {
