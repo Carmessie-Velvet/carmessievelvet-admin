@@ -1,6 +1,6 @@
 import type { ChipTone } from "@/components/ui/status-chip";
 import { dueInfo } from "@/lib/lead-time";
-import { isAutomatedShipping, type ApiOrder, type OrderItem, type OrderStatus } from "@/types/orders";
+import { isAutomatedShipping, type ApiOrder, type OrderChannel, type OrderItem, type OrderStatus } from "@/types/orders";
 
 /** Color de la etiqueta de cada estatus (mismos tonos del diseño nuevo). */
 export const STATUS_TONE: Record<OrderStatus, ChipTone> = {
@@ -23,6 +23,20 @@ export const STATUS_TONE: Record<OrderStatus, ChipTone> = {
 
 /** Color del texto de «Atrasada 2 días» / «Quedan 12 días» según qué tan cerca está la fecha. */
 export const DUE_TEXT_CLASS = { late: "text-chip-red-fg", soon: "text-chip-amber-fg", ok: "text-chip-neutral-fg" } as const;
+
+/** De dónde llegó el pedido, en palabras del equipo ("ADMIN" = lo dio de alta una persona del equipo). */
+export function channelLabel(channel: OrderChannel | undefined): string {
+  switch (channel) {
+    case "WHATSAPP":
+      return "WhatsApp";
+    case "INSTAGRAM":
+      return "Instagram";
+    case "ADMIN":
+      return "Alta del equipo";
+    default:
+      return "Tienda en línea";
+  }
+}
 
 /** Estatus de un apartado por transferencia que aún no se liquida (falta anticipo o saldo). */
 export const TRANSFER_OPEN_STATUSES: OrderStatus[] = [
@@ -73,8 +87,18 @@ export function isExpress(order: Pick<ApiOrder, "shippingMethod">): boolean {
   return isAutomatedShipping(order.shippingMethod);
 }
 
+/**
+ * Un apartado por transferencia todavía no tiene método de envío: la clienta lo
+ * elige hasta que liquida su saldo. Antes de eso no hay «Estándar» ni guía de
+ * qué hablar — la API ni siquiera manda `shippingMethod`.
+ */
+export function shippingPending(order: Pick<ApiOrder, "shippingMethod" | "paymentMode" | "status">): boolean {
+  return order.paymentMode === "TRANSFER" && !order.shippingMethod && TRANSFER_OPEN_STATUSES.includes(order.status);
+}
+
 /** "Express" / "Estándar" — cómo se le dice al método de envío en el panel. */
-export function shippingKindLabel(order: Pick<ApiOrder, "shippingMethod">): string {
+export function shippingKindLabel(order: Pick<ApiOrder, "shippingMethod" | "paymentMode" | "status">): string {
+  if (shippingPending(order)) return "Envío por elegir";
   return isExpress(order) ? "Express" : "Estándar";
 }
 

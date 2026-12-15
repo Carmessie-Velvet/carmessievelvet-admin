@@ -22,11 +22,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SectionIcon } from "@/components/ui/section-icon";
 import { ReceiptViewerDialog } from "@/components/orders/ReceiptViewerDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
+import { formatPhone } from "@/lib/conversation-view";
 import { formatCurrency } from "@/lib/format-currency";
+import { channelLabel } from "@/lib/order-view";
 import { orderService } from "@/services/order-service";
 import type { ApiOrder, ApiOrderLink, ApiOrderPayment } from "@/types/orders";
 
@@ -80,6 +83,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
   const [refundAmount, setRefundAmount] = useState("");
   const [refundNote, setRefundNote] = useState("");
   const [link, setLink] = useState<ApiOrderLink | null>(null);
+  const { confirm } = useConfirmDialog();
 
   const payments = order.payments ?? [];
   const isOpen = OPEN_STATUSES.includes(order.status);
@@ -124,7 +128,19 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
   }
 
   async function markReady() {
-    const updated = await run("ready", () => orderService.markOrderReady(order.id), "Marcado como listo: corre el plazo.");
+    const confirmed = await confirm({
+      title: "¿La pieza ya está terminada?",
+      description:
+        "Se le avisa a la clienta por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo. No se puede deshacer.",
+      confirmLabel: "Sí, pedir liquidación",
+      cancelLabel: "Todavía no",
+    });
+    if (!confirmed) return;
+    const updated = await run(
+      "ready",
+      () => orderService.markOrderReady(order.id),
+      "Listo: se le pidió a la clienta liquidar su saldo y ya corre su plazo."
+    );
     if (updated) onOrderChange(updated);
   }
 
@@ -176,8 +192,8 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
           <div>
             <CardTitle>Apartado por transferencia</CardTitle>
             <CardDescription>
-              {order.channel ?? "—"} · {order.customerName ?? "Sin nombre"}
-              {order.customerPhone ? ` · ${order.customerPhone}` : ""}
+              {channelLabel(order.channel)} · {order.customerName ?? "Sin nombre"}
+              {order.customerPhone ? ` · ${formatPhone(order.customerPhone)}` : ""}
             </CardDescription>
           </div>
         </div>
@@ -194,10 +210,11 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
         )}
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
           <Fact label="Anticipo" value={order.depositAmount !== undefined ? formatCurrency(order.depositAmount) : "—"} />
-          <Fact label="Recargo congelado" value={formatCurrency(order.lateFee ?? 0)} />
-          <Fact label="Listo desde" value={formatDate(order.readyAt)} />
-          <Fact label="Plazo sin recargo hasta" value={formatDate(order.balanceDueAt)} />
-          <Fact label="Se cancela (pierde anticipo) el" value={formatDate(order.forfeitAt)} />
+          {(order.lateFee ?? 0) > 0 && <Fact label="Recargo acumulado" value={formatCurrency(order.lateFee ?? 0)} />}
+          {/* Las fechas del plazo no existen hasta que se pide la liquidación: antes saldrían como «—». */}
+          {order.readyAt && <Fact label="Pieza lista desde" value={formatDate(order.readyAt)} />}
+          {order.balanceDueAt && <Fact label="Liquida sin recargo hasta" value={formatDate(order.balanceDueAt)} />}
+          {order.forfeitAt && <Fact label="Se cancela y pierde el anticipo el" value={formatDate(order.forfeitAt)} />}
           {order.manualRefund ? (
             <Fact label="Reembolso manual" value={`${formatCurrency(order.manualRefund)}${order.manualRefundNote ? ` — ${order.manualRefundNote}` : ""}`} />
           ) : null}
@@ -265,7 +282,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
               <Button disabled={busy !== null} onClick={() => void confirmDraft()}>Confirmar apartado</Button>
             )}
             {order.status === "RESERVED" && (
-              <Button disabled={busy !== null} onClick={() => void markReady()}>Marcar listo</Button>
+              <Button disabled={busy !== null} onClick={() => void markReady()}>Pieza lista · pedir liquidación</Button>
             )}
             {!isDraft && (
               <Button variant="outline" disabled={busy !== null} onClick={() => void regenerate()}>Regenerar enlace</Button>
@@ -355,7 +372,7 @@ export function LinkNotice({ link }: { link: ApiOrderLink }) {
       <p className="font-medium">Enlace de la clienta — solo se muestra ahora.</p>
       <p className="text-xs text-muted-foreground">
         No se guarda: si lo pierdes, regenera uno (el anterior deja de funcionar).
-        {!link.url && " El API no tiene FRONTEND_URL configurado, por eso se muestra solo el token."}
+        {!link.url && " El enlace salió incompleto (falta configurar la dirección de la tienda en el sistema), por eso se muestra solo la clave. Avisa a quien administra el sistema."}
       </p>
       <div className="flex gap-2">
         <Input readOnly value={text} onFocus={(e) => e.currentTarget.select()} />

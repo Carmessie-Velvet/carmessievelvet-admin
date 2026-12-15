@@ -205,7 +205,7 @@ export default function ConversationPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock className="size-3.5" aria-hidden="true" />
-              Puedes escribirle hasta {closesAt}. Al enviar, el asistente deja de contestar esta conversación.
+              Tienes hasta {closesAt} para responderle. Al enviar, el asistente deja de contestar esta conversación.
             </span>
             <Button onClick={handleSend} disabled={sending || !text.trim()}>
               {sending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
@@ -217,7 +217,7 @@ export default function ConversationPage() {
         <p className="flex items-start gap-2 rounded-xl border border-line bg-card p-4 text-[13px] text-muted-foreground">
           <Clock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            Ya pasaron 24 horas desde el último mensaje de la clienta, y WhatsApp solo permite mandarle una plantilla aprobada, no texto libre. Cuando ella vuelva a escribir, podrás contestarle aquí.
+            Ya pasaron más de 24 horas desde su último mensaje, y pasado ese tiempo WhatsApp no deja escribirle libremente. Cuando ella vuelva a escribir, podrás contestarle aquí.
           </span>
         </p>
       )}

@@ -26,6 +26,7 @@ import {
   isExpress,
   orderSizes,
   shippingKindLabel,
+  shippingPending,
   TRANSFER_OPEN_STATUSES,
   wasPaid,
 } from "@/lib/order-view";
@@ -333,7 +334,7 @@ function OrdersView() {
         if (searchTerm) return matchesQuery(o, searchTerm);
         if (!viewDef.test(o, ctx)) return false;
         if (shipFilter === "ex" && !isExpress(o)) return false;
-        if (shipFilter === "std" && isExpress(o)) return false;
+        if (shipFilter === "std" && (isExpress(o) || shippingPending(o))) return false;
         if (!matchesDueFilter(o, dueFilter, now)) return false;
         if (productFilter !== "ALL" && !o.items.some((i) => i.productName === productFilter)) return false;
         if (sizeFilter !== "ALL" && !orderSizes(o).includes(sizeFilter)) return false;

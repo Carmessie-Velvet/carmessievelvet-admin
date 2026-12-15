@@ -64,7 +64,7 @@ const MESSAGE_TYPE_LABEL: Record<string, string> = {
 
 /** Lo que se muestra en lugar del texto cuando el mensaje no es de texto. */
 export function nonTextLabel(type: string): string {
-  return `La clienta envió ${MESSAGE_TYPE_LABEL[type] ?? "un mensaje que no es de texto"}. Ábrelo en WhatsApp para verlo.`;
+  return `La clienta envió ${MESSAGE_TYPE_LABEL[type] ?? "un mensaje que no es de texto"}. Esta pantalla solo muestra texto: revisa el chat en WhatsApp.`;
 }
 
 /** Una foto que mandó el asistente o el equipo: la API solo guarda el pie (nombre y precio), no la imagen. */
@@ -83,7 +83,7 @@ export function previewText(conversation: ApiConversation): string {
 /** La API devuelve inglés; esto lo pasa a algo que una persona del equipo entienda al fallar un envío. */
 export function replyErrorMessage(status: number | undefined, fallback: string): string {
   if (status === 409) {
-    return "Ya pasaron 24 horas desde el último mensaje de la clienta: WhatsApp solo permite enviarle una plantilla aprobada, no texto libre.";
+    return "Ya pasaron más de 24 horas desde el último mensaje de la clienta y WhatsApp no deja escribirle libremente. Cuando ella vuelva a escribir podrás contestarle.";
   }
   if (status === 503) return "WhatsApp no respondió. Intenta de nuevo en un momento.";
   return fallback;
