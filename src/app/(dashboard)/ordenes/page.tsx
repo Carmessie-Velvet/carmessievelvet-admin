@@ -21,8 +21,10 @@ import { canOperateOrders, canSeeBusinessFigures } from "@/lib/nav-access";
 import { formatCurrency } from "@/lib/format-currency";
 import { exportProductionReport } from "@/lib/export-production-report";
 import { matchesDueFilter, type DueFilter } from "@/lib/lead-time";
+import { apartadoNote } from "@/lib/apartado-row";
 import {
   compareByDue,
+  DUE_TEXT_CLASS,
   isExpress,
   matchesTransferStage,
   orderSizes,
@@ -88,7 +90,16 @@ interface ViewDef {
 }
 
 const VIEWS: ViewDef[] = [
-  { key: "active", label: "Activas", test: (o) => o.status === "PAID" || o.status === "PROCESSING" },
+  {
+    key: "active",
+    label: "Activas",
+    // Lo que sigue vivo: lo pagado por elaborar o enviar y los apartados que aún no se liquidan
+    // (cada uno lleva su propio estado y, abajo, lo que falta para entregarlo o liquidarlo).
+    test: (o) =>
+      o.status === "PAID" ||
+      o.status === "PROCESSING" ||
+      (o.paymentMode === "TRANSFER" && TRANSFER_OPEN_STATUSES.includes(o.status)),
+  },
   { key: "paid", label: "Pagadas", test: (o) => o.status === "PAID" },
   { key: "processing", label: "En proceso", test: (o) => o.status === "PROCESSING" },
   { key: "shipped", label: "Enviadas", test: (o) => o.status === "SHIPPED" },
@@ -959,6 +970,7 @@ function OrdersView() {
               {pageRows.map((order) => {
                 const isSel = selected.has(order.id);
                 const customer = order.shippingAddress?.fullName ?? order.customerName ?? "—";
+                const note = apartadoNote(order, now);
                 return (
                   <TableRow
                     key={order.id}
@@ -990,7 +1002,11 @@ function OrdersView() {
                     </TableCell>
                     <TableCell>
                       <OrderStatusChip status={order.status} className="px-2.5 py-0.5 text-xs" />
-                      <p className="mt-1 text-xs text-muted-foreground md:hidden">{shippingKindLabel(order)}</p>
+                      {note ? (
+                        <p className={cn("mt-1 text-xs font-semibold", DUE_TEXT_CLASS[note.tone])}>{note.text}</p>
+                      ) : (
+                        <p className="mt-1 text-xs text-muted-foreground md:hidden">{shippingKindLabel(order)}</p>
+                      )}
                     </TableCell>
                     <TableCell className="text-right md:text-left">
                       <p className="font-bold">{formatCurrency(order.total)}</p>

@@ -32,10 +32,21 @@ export function leadWeeksFor(at: string | Date): number {
   return window?.weeks ?? STANDARD_LEAD_WEEKS;
 }
 
-/** Estatus en los que la orden todavía está por elaborarse y la fecha prometida importa. */
+/** Estatus de un pedido normal (Stripe) en los que todavía está por elaborarse y la fecha prometida importa. */
 const IN_PRODUCTION: OrderStatus[] = ["PAID", "PROCESSING"];
 
-export function isInProduction(order: Pick<ApiOrder, "status">): boolean {
+/**
+ * ¿Hay que coserla todavía? — lo que decide qué entra a Producción, a «Por vencer
+ * o atrasados» de Hoy y a la fecha prometida.
+ *
+ * Un **apartado** (transferencia) es distinto: se cose desde que el anticipo se
+ * aprueba (`RESERVED`) hasta que se marca terminado (`READY`, ahí se le pide la
+ * liquidación). Cuando la clienta ya liquidó (`PAID` y lo que sigue) la pieza
+ * está hecha y solo falta enviarla — meterla otra vez a Producción la contaría
+ * dos veces y la marcaría «atrasada» por una pieza que ya salió del taller.
+ */
+export function isInProduction(order: Pick<ApiOrder, "status" | "paymentMode">): boolean {
+  if (order.paymentMode === "TRANSFER") return order.status === "RESERVED";
   return IN_PRODUCTION.includes(order.status);
 }
 
@@ -75,7 +86,7 @@ export interface DueInfo {
  * `null` para cualquier otra: ya salió, se canceló o no se ha pagado.
  */
 export function dueInfo(
-  order: Pick<ApiOrder, "paidAt" | "createdAt" | "status">,
+  order: Pick<ApiOrder, "paidAt" | "createdAt" | "status" | "paymentMode">,
   now: Date = new Date()
 ): DueInfo | null {
   if (!isInProduction(order)) return null;
@@ -112,7 +123,7 @@ export type DueFilter = "any" | "late" | "thisWeek" | "nextWeek";
 
 /** ¿La orden cae en el filtro de entrega? Solo las que siguen en elaboración pueden coincidir. */
 export function matchesDueFilter(
-  order: Pick<ApiOrder, "paidAt" | "createdAt" | "status">,
+  order: Pick<ApiOrder, "paidAt" | "createdAt" | "status" | "paymentMode">,
   filter: DueFilter,
   now: Date = new Date()
 ): boolean {

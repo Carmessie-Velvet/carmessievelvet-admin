@@ -1,10 +1,12 @@
 import { dueInfo, isInProduction, matchesDueFilter, startOfWeek, type DueInfo } from "@/lib/lead-time";
-import type { ApiOrder, OrderItem } from "@/types/orders";
+import type { ApiOrder, OrderItem, OrderStatus } from "@/types/orders";
 
 /**
  * Producción (rediseño 2026-12): qué hay que coser, agrupado por prenda y
  * talla y por la fecha que se le prometió a cada clienta. Solo cuentan las
- * órdenes que siguen en elaboración (pagadas o en proceso).
+ * órdenes que siguen en elaboración: pagadas o en proceso y, de los apartados,
+ * los que ya tienen el anticipo aprobado y la pieza sin terminar
+ * (`isInProduction`, en `lib/lead-time.ts`).
  */
 
 export type ProductionTab = "all" | "late" | "thisWeek" | "nextWeek" | "later";
@@ -155,6 +157,9 @@ export interface ProductionEntry {
   orderId: string;
   orderNumber: string;
   customer: string;
+  status: OrderStatus;
+  /** Es un apartado (pago por transferencia): tiene su propio «pieza lista» y no se envía hasta liquidar. */
+  isTransfer: boolean;
   due: DueInfo | null;
   rowKey: string;
   size: string;
@@ -188,6 +193,8 @@ export function buildProductionGrid(orders: ApiOrder[], now: Date): ProductionGr
           orderId: order.id,
           orderNumber: order.orderNumber,
           customer: order.shippingAddress?.fullName ?? order.customerName ?? "—",
+          status: order.status,
+          isTransfer: order.paymentMode === "TRANSFER",
           due,
           rowKey: line.rowKey,
           size: line.size,
@@ -245,6 +252,8 @@ export interface ProductionOrderRow {
   orderId: string;
   orderNumber: string;
   customer: string;
+  status: OrderStatus;
+  isTransfer: boolean;
   due: DueInfo | null;
   pieces: number;
 }
@@ -268,6 +277,8 @@ export function ordersForSelection(
         orderId: e.orderId,
         orderNumber: e.orderNumber,
         customer: e.customer,
+        status: e.status,
+        isTransfer: e.isTransfer,
         due: e.due,
         pieces: e.quantity,
       });

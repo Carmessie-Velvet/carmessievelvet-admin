@@ -4,12 +4,13 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Download, Loader2, Printer } from "lucide-react";
+import { CheckCheck, Download, Loader2, Printer } from "lucide-react";
 import { orderService } from "@/services/order-service";
 import { ApiError } from "@/lib/api-client";
 import { exportProductionReport } from "@/lib/export-production-report";
 import { dueInfo } from "@/lib/lead-time";
-import { DUE_TEXT_CLASS } from "@/lib/order-view";
+import { canOperateOrders } from "@/lib/nav-access";
+import { DUE_TEXT_CLASS, orderTotalPieces } from "@/lib/order-view";
 import {
   buildProductionGrid,
   cleanDay,
@@ -29,14 +30,19 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ProductionGridTable } from "@/components/production/ProductionGridTable";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { StatusChip } from "@/components/ui/status-chip";
+import { useAuth } from "@/context/auth-context";
 import type { ApiOrder } from "@/types/orders";
 import { cn } from "@/lib/utils";
 
 /**
  * Producción (rediseño 2026-12): lo que hay que coser, por prenda y talla,
  * según la fecha que se le prometió a cada clienta (pago + 4 semanas, 6 en el
- * Buen Fin). Cada cantidad se puede tocar para ver de qué órdenes sale. Se
+ * Buen Fin). Entran también los apartados con el anticipo aprobado y la pieza
+ * sin terminar: ahí mismo se marca «Pieza lista» para pedirle a la clienta que
+ * liquide. Cada cantidad se puede tocar para ver de qué órdenes sale. Se
  * puede acotar a los pedidos hechos entre dos fechas (`?desde=2026-12-01&hasta=…`
  * también funciona en el enlace). La ven el equipo con acceso completo y Ventas.
  */
@@ -57,6 +63,10 @@ export default function ProductionPage() {
 function ProductionView() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const { confirm } = useConfirmDialog();
+  const canOperate = canOperateOrders(user?.roles ?? []);
+  const [readyBusy, setReadyBusy] = useState<string | null>(null);
   const [orders, setOrders] = useState<ApiOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ProductionTab>(() => {
@@ -139,6 +149,35 @@ function ProductionView() {
     // En pantallas angostas el panel queda debajo de la tabla: llevarlo a la vista.
     if (next && window.matchMedia("(max-width: 1023px)").matches) {
       requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }
+
+  // Marcar un apartado como terminado: le avisa a la clienta por WhatsApp que ya puede
+  // liquidar y empieza a correr su plazo, así que pide confirmación. Es para toda la
+  // orden, aunque el panel esté acotado a una talla.
+  async function markReady(row: { orderId: string; orderNumber: string; customer: string }) {
+    const order = orders?.find((o) => o.id === row.orderId);
+    const pieces = order ? orderTotalPieces(order) : null;
+    const confirmed = await confirm({
+      title: `¿Ya está terminada la orden ${row.orderNumber}?`,
+      description:
+        `Se le avisa a ${row.customer} por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo. ` +
+        `Es para toda la orden${pieces ? ` (${pieces} ${pieces === 1 ? "pieza" : "piezas"})` : ""}, no solo lo que ves aquí. No se puede deshacer.`,
+      confirmLabel: "Sí, pedir liquidación",
+      cancelLabel: "Todavía no",
+    });
+    if (!confirmed) return;
+    setReadyBusy(row.orderId);
+    try {
+      const updated = await orderService.markOrderReady(row.orderId);
+      // Ya no es de producción (pasa a «Listo para liquidar»): sale de las cuentas y de la tabla.
+      setOrders((prev) => prev?.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)) ?? prev);
+      setSelection(null);
+      toast.success(`${row.orderNumber}: se le pidió a la clienta liquidar su saldo y ya corre su plazo.`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudo marcar como terminada.");
+    } finally {
+      setReadyBusy(null);
     }
   }
 
@@ -303,7 +342,7 @@ function ProductionView() {
           <p className="mt-1 text-[13px] text-muted-foreground">
             {hasOrderedRange(range)
               ? "Prueba con otro rango o quita las fechas para ver todo."
-              : "Aquí aparecen las órdenes pagadas que todavía no salen del taller."}
+              : "Aquí aparecen las órdenes pagadas y los apartados con anticipo aprobado que todavía no salen del taller."}
           </p>
         </Card>
       ) : (
@@ -343,7 +382,14 @@ function ProductionView() {
                       className="flex items-center justify-between gap-3 py-2 text-[13px] hover:bg-muted/50"
                     >
                       <span className="min-w-0">
-                        <span className="block font-extrabold">{o.orderNumber}</span>
+                        <span className="flex items-center gap-1.5 font-extrabold">
+                          {o.orderNumber}
+                          {o.isTransfer && (
+                            <StatusChip tone="plum" className="px-2 py-0 text-[11px] font-bold">
+                              Apartado
+                            </StatusChip>
+                          )}
+                        </span>
                         <span className="block truncate text-xs text-muted-foreground">{o.customer}</span>
                       </span>
                       <span className="shrink-0 text-right">
@@ -357,6 +403,25 @@ function ProductionView() {
                         </span>
                       </span>
                     </Link>
+                    {o.isTransfer && o.status === "RESERVED" && canOperate && (
+                      <div className="pb-2.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 gap-1.5 md:h-8"
+                          disabled={readyBusy !== null}
+                          onClick={() => void markReady(o)}
+                        >
+                          {readyBusy === o.orderId ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <CheckCheck className="size-4" aria-hidden="true" />
+                          )}
+                          Pieza lista · pedir liquidación
+                        </Button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
