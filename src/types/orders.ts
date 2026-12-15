@@ -9,6 +9,7 @@ export type OrderStatus =
   | "PARTIALLY_REFUNDED"
   // Solo pedidos por transferencia (apartado), nunca Stripe — ver
   // api-carmessie/docs/TRANSFER-ORDERS-HANDOFF.md.
+  | "PENDING_APPROVAL"
   | "AWAITING_DEPOSIT"
   | "DEPOSIT_UNDER_REVIEW"
   | "RESERVED"
@@ -427,6 +428,7 @@ export const NEXT_MANUAL_STATUS: Record<OrderStatus, OrderStatus | null> = {
   REFUNDED: null,
   PARTIALLY_REFUNDED: null,
   // Los estados de apartado se mueven con endpoints dedicados, nunca con PATCH /status.
+  PENDING_APPROVAL: null,
   AWAITING_DEPOSIT: null,
   DEPOSIT_UNDER_REVIEW: null,
   RESERVED: null,
@@ -464,6 +466,7 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELLED: "Cancelada",
   REFUNDED: "Reembolsada",
   PARTIALLY_REFUNDED: "Reembolso parcial",
+  PENDING_APPROVAL: "Por confirmar",
   AWAITING_DEPOSIT: "Esperando anticipo",
   DEPOSIT_UNDER_REVIEW: "Anticipo por validar",
   RESERVED: "Apartado",
@@ -491,6 +494,7 @@ export function statusBadgeVariant(status: OrderStatus): "default" | "secondary"
   }
   if (
     status === "PENDING" ||
+    status === "PENDING_APPROVAL" ||
     status === "AWAITING_DEPOSIT" ||
     status === "DEPOSIT_UNDER_REVIEW" ||
     status === "BALANCE_UNDER_REVIEW"

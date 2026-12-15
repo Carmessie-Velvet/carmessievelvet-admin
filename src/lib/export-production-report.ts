@@ -21,6 +21,7 @@ const EXCLUDED_STATUSES: OrderStatus[] = [
   // Apartados sin anticipo aprobado: todavía no hay nada comprometido que
   // producir. `RESERVED`/`READY`/`BALANCE_UNDER_REVIEW` sí entran — la
   // pieza ya está apartada.
+  "PENDING_APPROVAL",
   "AWAITING_DEPOSIT",
   "DEPOSIT_UNDER_REVIEW",
 ];

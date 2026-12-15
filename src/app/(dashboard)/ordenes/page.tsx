@@ -170,7 +170,11 @@ function paidDay(order: ApiOrder): string {
 
 /** Si la orden coincide con lo escrito en el buscador (`q` ya en minúsculas y sin espacios a los lados). */
 function matchesQuery(order: ApiOrder, q: string): boolean {
+  // El teléfono se teclea a mano («+52 55 1234 5678»): se compara también solo con dígitos.
+  const phone = order.customerPhone ?? order.shippingAddress?.phone ?? "";
   return [
+    phone,
+    phone.replace(/\D/g, ""),
     order.orderNumber,
     order.temporaryOrderNumber ?? "",
     order.email ?? "",
@@ -227,7 +231,8 @@ function OrdersView() {
     const requested = searchParams.get("orden");
     return requested === "entrega" ? "due" : "recent";
   });
-  const [query, setQuery] = useState("");
+  // `?buscar=` abre la lista ya filtrada (así llega «Ver pedidos» desde Conversaciones).
+  const [query, setQuery] = useState(() => searchParams.get("buscar") ?? "");
   const [dueFilter, setDueFilter] = useState<DueFilter>("any");
   const [productFilter, setProductFilter] = useState("ALL");
   const [sizeFilter, setSizeFilter] = useState("ALL");

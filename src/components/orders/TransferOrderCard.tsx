@@ -31,6 +31,7 @@ import { orderService } from "@/services/order-service";
 import type { ApiOrder, ApiOrderLink, ApiOrderPayment } from "@/types/orders";
 
 const OPEN_STATUSES = [
+  "PENDING_APPROVAL",
   "AWAITING_DEPOSIT",
   "DEPOSIT_UNDER_REVIEW",
   "RESERVED",
@@ -82,6 +83,8 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
 
   const payments = order.payments ?? [];
   const isOpen = OPEN_STATUSES.includes(order.status);
+  // Lo registró el asistente de WhatsApp y la clienta aún no sabe de él: sin enlace ni avisos hasta confirmarlo.
+  const isDraft = order.status === "PENDING_APPROVAL";
 
   async function run<T>(key: string, action: () => Promise<T>, success: string) {
     setBusy(key);
@@ -125,6 +128,18 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
     if (updated) onOrderChange(updated);
   }
 
+  async function confirmDraft() {
+    const result = await run(
+      "confirm",
+      () => orderService.confirmOrderDraft(order.id),
+      "Apartado confirmado: se avisó a la clienta."
+    );
+    if (result) {
+      onOrderChange(result.order);
+      setLink(result.link);
+    }
+  }
+
   async function regenerate() {
     const result = await run("link", () => orderService.regenerateOrderLink(order.id), "Enlace nuevo generado.");
     if (result) setLink(result);
@@ -145,7 +160,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
           manualRefundAmount: amount,
           manualRefundNote: refundNote.trim() || undefined,
         }),
-      "Apartado cancelado."
+      isDraft ? "Apartado rechazado." : "Apartado cancelado."
     );
     if (updated) {
       onOrderChange(updated);
@@ -168,6 +183,15 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
+        {isDraft && (
+          <div className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-3">
+            <p className="font-medium">Por confirmar</p>
+            <p className="text-xs text-muted-foreground">
+              Lo registró el asistente de WhatsApp a petición de la clienta. Revisa las piezas y el total: al confirmarlo se genera su enlace, se
+              le mandan los datos para el anticipo y empieza a correr su plazo. Si no procede, recházalo: no se le avisa.
+            </p>
+          </div>
+        )}
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
           <Fact label="Anticipo" value={order.depositAmount !== undefined ? formatCurrency(order.depositAmount) : "—"} />
           <Fact label="Recargo congelado" value={formatCurrency(order.lateFee ?? 0)} />
@@ -237,11 +261,18 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
 
         {canOperate && isOpen && (
           <div className="flex flex-wrap gap-2">
+            {isDraft && (
+              <Button disabled={busy !== null} onClick={() => void confirmDraft()}>Confirmar apartado</Button>
+            )}
             {order.status === "RESERVED" && (
               <Button disabled={busy !== null} onClick={() => void markReady()}>Marcar listo</Button>
             )}
-            <Button variant="outline" disabled={busy !== null} onClick={() => void regenerate()}>Regenerar enlace</Button>
-            <Button variant="destructive" disabled={busy !== null} onClick={() => setCancelOpen(true)}>Cancelar apartado</Button>
+            {!isDraft && (
+              <Button variant="outline" disabled={busy !== null} onClick={() => void regenerate()}>Regenerar enlace</Button>
+            )}
+            <Button variant="destructive" disabled={busy !== null} onClick={() => setCancelOpen(true)}>
+              {isDraft ? "Rechazar apartado" : "Cancelar apartado"}
+            </Button>
           </div>
         )}
 
@@ -274,9 +305,11 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Cancelar apartado</DialogTitle>
+            <DialogTitle>{isDraft ? "Rechazar apartado" : "Cancelar apartado"}</DialogTitle>
             <DialogDescription>
-              Libera el inventario y el cupón si el anticipo ya se había aprobado. No mueve dinero: si devuelves algo, hazlo por transferencia y regístralo aquí.
+              {isDraft
+                ? "La clienta no recibe ningún aviso: avísale tú por la conversación si hace falta. Anota el motivo para el registro."
+                : "Libera el inventario y el cupón si el anticipo ya se había aprobado. No mueve dinero: si devuelves algo, hazlo por transferencia y regístralo aquí."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
@@ -295,7 +328,9 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCancelOpen(false)}>Volver</Button>
-            <Button variant="destructive" disabled={!cancelReason.trim() || busy !== null} onClick={() => void confirmCancel()}>Cancelar apartado</Button>
+            <Button variant="destructive" disabled={!cancelReason.trim() || busy !== null} onClick={() => void confirmCancel()}>
+              {isDraft ? "Rechazar apartado" : "Cancelar apartado"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

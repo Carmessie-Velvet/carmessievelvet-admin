@@ -13,6 +13,7 @@ export const STATUS_TONE: Record<OrderStatus, ChipTone> = {
   REFUNDED: "red",
   PARTIALLY_REFUNDED: "red",
   // Pedidos por transferencia (apartado).
+  PENDING_APPROVAL: "red",
   AWAITING_DEPOSIT: "amber",
   DEPOSIT_UNDER_REVIEW: "plum",
   RESERVED: "blue",
@@ -25,6 +26,7 @@ export const DUE_TEXT_CLASS = { late: "text-chip-red-fg", soon: "text-chip-amber
 
 /** Estatus de un apartado por transferencia que aún no se liquida (falta anticipo o saldo). */
 export const TRANSFER_OPEN_STATUSES: OrderStatus[] = [
+  "PENDING_APPROVAL",
   "AWAITING_DEPOSIT",
   "DEPOSIT_UNDER_REVIEW",
   "RESERVED",
