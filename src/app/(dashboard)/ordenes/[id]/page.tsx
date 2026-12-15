@@ -24,7 +24,8 @@ import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/context/auth-context";
 import { canOperateOrders } from "@/lib/nav-access";
 import { dueInfo } from "@/lib/lead-time";
-import { itemVariantLabel, parseOrderNotes, shippingKindLabel, TRANSFER_OPEN_STATUSES, wasPaid } from "@/lib/order-view";
+import { channelLabel, itemVariantLabel, parseOrderNotes, shippingKindLabel, shippingPending, TRANSFER_OPEN_STATUSES, wasPaid } from "@/lib/order-view";
+import { formatPhone } from "@/lib/conversation-view";
 import { buildOrderTimeline } from "@/lib/order-timeline";
 import { useOrderNeighbors } from "@/hooks/use-order-neighbors";
 import { Textarea } from "@/components/ui/textarea";
@@ -633,7 +634,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
     canOperate && automated && !order.shipment && SHIPMENT_ELIGIBLE_STATUSES.includes(order.status);
   const canDownloadGuide = Boolean(order.shipment);
   const carrierLabel = order.carrier ?? (automated ? "Estafeta" : "Correos de México");
-  const shipName = `${shippingKindLabel(order)} · ${carrierLabel}`;
+  // Un apartado aún no tiene método de envío (la clienta lo elige al liquidar): ni chip de paquetería, ni guía, ni costo de envío.
+  const noShippingYet = shippingPending(order);
+  const shipName = noShippingYet ? shippingKindLabel(order) : `${shippingKindLabel(order)} · ${carrierLabel}`;
   const cancelLabel = unpaid
     ? "Cancelar orden…"
     : stepIndex >= 0 && stepIndex < 2
@@ -1281,7 +1284,8 @@ function OrderDetail({ orderId }: { orderId: string }) {
             </SectionCard>
           )}
 
-          {/* Guía de envío */}
+          {/* Guía de envío (no aplica a un apartado que aún no elige su envío) */}
+          {!noShippingYet && (
           <SectionCard
             title="Guía de envío"
             subtitle={
@@ -1387,6 +1391,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               </p>
             )}
           </SectionCard>
+          )}
 
           {/* Notas internas */}
           <SectionCard
@@ -1451,8 +1456,19 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   {isGuest ? "Invitada" : "Registrada"}
                 </StatusChip>
               </div>
-              <p className="break-all text-muted-foreground">{order.email ?? "Sin correo"}</p>
-              <p className="text-muted-foreground">{order.shippingAddress?.phone ?? "—"}</p>
+              <p className="break-all text-muted-foreground">
+                {order.email ?? (order.customerPhone ? "Sin correo (se le avisa por WhatsApp)" : "Sin correo")}
+              </p>
+              {order.customerPhone && (
+                <p className="text-muted-foreground">
+                  {formatPhone(order.customerPhone)}
+                  <span className="text-xs"> · {channelLabel(order.channel)}</span>
+                </p>
+              )}
+              {(order.shippingAddress?.phone || !order.customerPhone) &&
+                !samePhone(order.shippingAddress?.phone, order.customerPhone) && (
+                  <p className="text-muted-foreground">{order.shippingAddress?.phone ?? "—"}</p>
+                )}
               {buyerNotes.length > 0 && (
                 <p className="mt-2 rounded-xl bg-muted/50 px-3 py-2 text-muted-foreground">
                   <span className="font-bold text-foreground">Nota de la clienta: </span>
@@ -1493,7 +1509,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 </>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Aún sin dirección de envío (se captura al liquidar el saldo).
+                  Todavía no da su dirección: la captura al liquidar su saldo.
                 </p>
               )}
             </div>
@@ -1565,8 +1581,8 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 </div>
               )}
               <div className="flex justify-between text-muted-foreground">
-                <dt>Envío {shippingKindLabel(order)}</dt>
-                <dd>{formatCurrency(order.shippingTotal)}</dd>
+                <dt>{noShippingYet ? "Envío" : `Envío ${shippingKindLabel(order)}`}</dt>
+                <dd>{noShippingYet ? "Se elige al liquidar" : formatCurrency(order.shippingTotal)}</dd>
               </div>
               {transferOpen && order.balanceDue != null && approvedPaid > 0 && (
                 <div className="flex justify-between text-muted-foreground">
@@ -1689,6 +1705,13 @@ function OrderDetail({ orderId }: { orderId: string }) {
       />
     </div>
   );
+}
+
+/** ¿Son el mismo teléfono? Compara solo los dígitos (un «+52 55…» y un «5512345678» cuentan igual: se comparan los últimos 10). */
+function samePhone(a?: string | null, b?: string | null): boolean {
+  const da = (a ?? "").replace(/\D/g, "").slice(-10);
+  const db = (b ?? "").replace(/\D/g, "").slice(-10);
+  return da !== "" && da === db;
 }
 
 export default function OrderDetailPage() {
