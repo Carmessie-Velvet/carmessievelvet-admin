@@ -47,6 +47,13 @@ export interface OrderService {
    * sola página (100): ninguna clienta se acerca a eso.
    */
   getOrdersByCustomer(email: string, userId?: string): Promise<ApiOrder[]>;
+  /**
+   * Los apartados y pedidos tomados por WhatsApp con ese teléfono, los más recientes primero
+   * (hasta 100). La API compara solo los últimos 10 dígitos, así que no importa la lada
+   * (`+52 1 55…`) ni cómo se escribió. Con menos de 10 dígitos no se busca: un pedazo de
+   * número traería pedidos de otras clientas.
+   */
+  getOrdersByPhone(phone: string): Promise<ApiOrder[]>;
   updateOrderStatus(
     id: string,
     status: OrderStatus,
@@ -272,6 +279,13 @@ export class RestOrderService implements OrderService {
     for (const o of byEmail.items) if ((o.email ?? "").toLowerCase() === wanted) merged.set(o.id, o);
     for (const o of byUser?.items ?? []) merged.set(o.id, o);
     return [...merged.values()];
+  }
+
+  async getOrdersByPhone(phone: string): Promise<ApiOrder[]> {
+    const digits = phone.replace(/\D/g, "").slice(-10);
+    if (digits.length < 10) return [];
+    const page = await apiFetch<PaginatedResult<ApiOrder>>(`/v1/orders?phone=${digits}&limit=100&page=1`);
+    return page.items;
   }
 
   async updateOrderStatus(
