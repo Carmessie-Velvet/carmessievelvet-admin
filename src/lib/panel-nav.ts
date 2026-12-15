@@ -1,4 +1,5 @@
 import {
+  Bell,
   Home,
   MessageCircle,
   Package,
@@ -20,7 +21,7 @@ import {
  */
 export interface PanelNavItem {
   /** Clave estable (para el badge y para pruebas manuales). */
-  key: "hoy" | "ordenes" | "conversaciones" | "devoluciones" | "produccion" | "productos" | "promociones" | "escaparate" | "ajustes";
+  key: "hoy" | "avisos" | "ordenes" | "conversaciones" | "devoluciones" | "produccion" | "productos" | "promociones" | "escaparate" | "ajustes";
   href: string;
   label: string;
   /** Texto corto para la barra de abajo en teléfono. */
@@ -39,8 +40,9 @@ export const PANEL_NAV: PanelNavGroup[] = [
     label: "Operación",
     items: [
       { key: "hoy", href: "/", label: "Hoy", short: "Hoy", icon: Home },
+      { key: "avisos", href: "/avisos", label: "Avisos", short: "Avisos", icon: Bell },
       { key: "ordenes", href: "/ordenes", label: "Órdenes", short: "Órdenes", icon: Package },
-      { key: "conversaciones", href: "/conversaciones", label: "Conversaciones", short: "Chats", icon: MessageCircle },
+      { key: "conversaciones", href: "/conversaciones", label: "Conversaciones", short: "Mensajes", icon: MessageCircle },
       { key: "devoluciones", href: "/devoluciones", label: "Devoluciones", short: "Devol.", icon: Undo2 },
       { key: "produccion", href: "/produccion", label: "Producción", short: "Producción", icon: Scissors },
     ],
@@ -75,5 +77,10 @@ export function isNavItemActive(item: PanelNavItem, pathname: string): boolean {
   );
 }
 
-/** Las que van en la barra de abajo del teléfono, en orden (después va «Más»). */
-export const MOBILE_TAB_KEYS: PanelNavItem["key"][] = ["hoy", "ordenes", "devoluciones", "produccion"];
+/**
+ * Las que van en la barra de abajo del teléfono, en orden (después va «Más»).
+ * Mensajes está a la mano porque una clienta esperando respuesta no puede
+ * quedar escondida detrás de «Más»; Devoluciones pasó a «Más» (con su aviso
+ * rojo) y la campana de arriba junta todo lo pendiente.
+ */
+export const MOBILE_TAB_KEYS: PanelNavItem["key"][] = ["hoy", "ordenes", "conversaciones", "produccion"];

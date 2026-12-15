@@ -24,10 +24,14 @@ import { matchesDueFilter, type DueFilter } from "@/lib/lead-time";
 import {
   compareByDue,
   isExpress,
+  matchesTransferStage,
   orderSizes,
+  parseTransferStage,
   shippingKindLabel,
   shippingPending,
   TRANSFER_OPEN_STATUSES,
+  TRANSFER_STAGE_LABEL,
+  type TransferStage,
   wasPaid,
 } from "@/lib/order-view";
 import { saveOrdersNav } from "@/lib/orders-nav";
@@ -222,8 +226,11 @@ function OrdersView() {
 
   const [view, setView] = useState<ViewKey>(() => {
     const requested = searchParams.get("vista");
-    return VIEWS.find((v) => v.key === requested)?.key ?? "active";
+    // Un enlace con solo `?etapa=` (los avisos) abre directo en los apartados.
+    return VIEWS.find((v) => v.key === requested)?.key ?? (parseTransferStage(searchParams.get("etapa")) ? "layaway" : "active");
   });
+  // `?etapa=` deja solo los apartados que esperan algo del equipo (los avisos de la campana).
+  const [stage, setStage] = useState<TransferStage | null>(() => parseTransferStage(searchParams.get("etapa")));
   const [shipFilter, setShipFilter] = useState<"all" | "ex" | "std">(() => {
     const requested = searchParams.get("envio");
     return requested === "ex" || requested === "std" ? requested : "all";
@@ -333,6 +340,7 @@ function OrdersView() {
       .filter((o) => {
         if (searchTerm) return matchesQuery(o, searchTerm);
         if (!viewDef.test(o, ctx)) return false;
+        if (stage && !matchesTransferStage(o, stage, now)) return false;
         if (shipFilter === "ex" && !isExpress(o)) return false;
         if (shipFilter === "std" && (isExpress(o) || shippingPending(o))) return false;
         if (!matchesDueFilter(o, dueFilter, now)) return false;
@@ -365,6 +373,7 @@ function OrdersView() {
     orders,
     ctx,
     view,
+    stage,
     sort,
     shipFilter,
     searchTerm,
@@ -619,6 +628,7 @@ function OrdersView() {
               onClick={() => {
                 setQuery("");
                 setView(v.key);
+                setStage(null);
                 resetPaging();
               }}
               className={cn(
@@ -842,6 +852,24 @@ function OrdersView() {
             </div>
           )}
         </Card>
+      )}
+
+      {stage && !searching && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+          <span>
+            Mostrando solo <strong className="font-bold text-foreground">{TRANSFER_STAGE_LABEL[stage].toLowerCase()}</strong>.
+          </span>
+          <button
+            type="button"
+            className="font-bold text-primary underline-offset-2 hover:underline"
+            onClick={() => {
+              setStage(null);
+              resetPaging();
+            }}
+          >
+            Ver todos los apartados
+          </button>
+        </p>
       )}
 
       {searching && (

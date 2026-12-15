@@ -206,3 +206,57 @@ export function compareByDue(a: ApiOrder, b: ApiOrder, now: Date): number {
   };
   return key(a) - key(b);
 }
+
+/**
+ * Lo que un apartado le pide al equipo en cada etapa — es lo que cuentan los
+ * avisos del panel y lo que filtra `/ordenes?vista=layaway&etapa=…`, así el
+ * número de la campana y la lista que abre siempre coinciden.
+ */
+export type TransferStage = "confirmar" | "comprobantes" | "vencidas";
+
+export const TRANSFER_STAGE_LABEL: Record<TransferStage, string> = {
+  confirmar: "Por confirmar",
+  comprobantes: "Comprobantes por validar",
+  vencidas: "Liquidación vencida",
+};
+
+/** Lo registró el asistente y una persona aún no lo confirma (la clienta ni sabe de él). */
+export function isTransferDraft(order: Pick<ApiOrder, "status" | "paymentMode">): boolean {
+  return order.paymentMode === "TRANSFER" && order.status === "PENDING_APPROVAL";
+}
+
+/** La clienta ya subió un comprobante (del anticipo o del saldo) y falta aprobarlo o rechazarlo. */
+export function hasReceiptToReview(order: Pick<ApiOrder, "status" | "paymentMode">): boolean {
+  return (
+    order.paymentMode === "TRANSFER" &&
+    (order.status === "DEPOSIT_UNDER_REVIEW" || order.status === "BALANCE_UNDER_REVIEW")
+  );
+}
+
+/** La pieza está lista y la clienta ya pasó su plazo sin recargo: se le está cobrando por día. */
+export function isBalanceOverdue(
+  order: Pick<ApiOrder, "status" | "paymentMode" | "balanceDueAt">,
+  now: Date = new Date()
+): boolean {
+  return (
+    order.paymentMode === "TRANSFER" &&
+    order.status === "READY" &&
+    !!order.balanceDueAt &&
+    new Date(order.balanceDueAt).getTime() < now.getTime()
+  );
+}
+
+export function matchesTransferStage(order: ApiOrder, stage: TransferStage, now: Date = new Date()): boolean {
+  switch (stage) {
+    case "confirmar":
+      return isTransferDraft(order);
+    case "comprobantes":
+      return hasReceiptToReview(order);
+    case "vencidas":
+      return isBalanceOverdue(order, now);
+  }
+}
+
+export function parseTransferStage(value: string | null): TransferStage | null {
+  return value === "confirmar" || value === "comprobantes" || value === "vencidas" ? value : null;
+}
