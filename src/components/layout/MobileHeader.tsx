@@ -3,16 +3,22 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Bell } from "lucide-react";
-import { usePanelCounts } from "@/context/panel-counts-context";
+import { useAuth } from "@/context/auth-context";
+import { totalAttention, usePanelCounts } from "@/context/panel-counts-context";
+import { isNavItemVisible } from "@/lib/nav-access";
 
 /**
  * Franja de arriba en teléfono: el logo y la campana. La campana lleva a
- * Devoluciones y muestra el punto rojo cuando hay alguna por responder (en
- * escritorio ese aviso vive en el menú lateral).
+ * «Avisos» (todo lo que espera al equipo: mensajes, comprobantes, devoluciones…)
+ * y muestra el punto rojo mientras haya algo. En escritorio ese aviso vive en
+ * el menú lateral. Un rol sin nada que avisar (Marketing) no ve la campana.
  */
 export function MobileHeader() {
-  const { pendingReturns } = usePanelCounts();
-  const hasNew = pendingReturns > 0;
+  const counts = usePanelCounts();
+  const { user } = useAuth();
+  const total = totalAttention(counts);
+  const hasNew = total > 0;
+  const showBell = isNavItemVisible("/avisos", user?.roles ?? []);
 
   return (
     <header className="flex items-center justify-between bg-sidebar px-4 py-3 md:hidden">
@@ -23,14 +29,20 @@ export function MobileHeader() {
         height={276}
         className="h-auto w-32"
       />
-      <Link
-        href="/devoluciones"
-        aria-label={hasNew ? `Avisos: ${pendingReturns} devoluciones por responder` : "Avisos: nada nuevo"}
-        className="relative flex size-11 items-center justify-center rounded-xl bg-sidebar-accent text-white outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-      >
-        <Bell className="size-5" aria-hidden="true" />
-        {hasNew && <span className="absolute top-2 right-2.5 size-2.5 rounded-full bg-[#ff6a5e]" />}
-      </Link>
+      {showBell && (
+        <Link
+          href="/avisos"
+          aria-label={hasNew ? `Avisos: ${total} ${total === 1 ? "pendiente" : "pendientes"}` : "Avisos: nada nuevo"}
+          className="relative flex size-11 items-center justify-center rounded-xl bg-sidebar-accent text-white outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        >
+          <Bell className="size-5" aria-hidden="true" />
+          {hasNew && (
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff6a5e] px-1 text-[11px] font-bold text-white">
+              {total > 99 ? "99+" : total}
+            </span>
+          )}
+        </Link>
+      )}
     </header>
   );
 }

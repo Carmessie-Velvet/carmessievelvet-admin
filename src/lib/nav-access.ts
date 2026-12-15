@@ -35,6 +35,8 @@ const NAV_ROUTES: NavRoute[] = [
   { href: "/inicio", roles: FULL_ACCESS_ROLES },
   { href: "/productos", roles: [...FULL_ACCESS_ROLES, "MARKETING"] },
   { href: "/categorias", roles: FULL_ACCESS_ROLES },
+  // Avisos (la campana): junta lo pendiente de chats, órdenes y devoluciones — Marketing no tiene nada de eso.
+  { href: "/avisos", roles: [...FULL_ACCESS_ROLES, "SALES", "SUPPORT"] },
   { href: "/ordenes", roles: [...FULL_ACCESS_ROLES, "SALES", "SUPPORT"] },
   // Conversaciones de WhatsApp: son chats privados de clientas, así que Marketing no entra. Atención al cliente sí: es quien contesta.
   { href: "/conversaciones", roles: [...FULL_ACCESS_ROLES, "SALES", "SUPPORT"] },

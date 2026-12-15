@@ -6,21 +6,24 @@ import { usePathname, useRouter } from "next/navigation";
 import { usePanelCounts } from "@/context/panel-counts-context";
 import { useAuth } from "@/context/auth-context";
 import { isNavItemVisible } from "@/lib/nav-access";
+import { navBadge } from "@/lib/nav-badges";
 import { isNavItemActive, PANEL_NAV } from "@/lib/panel-nav";
 import { roleLabelFor } from "@/lib/role-label";
 import { cn } from "@/lib/utils";
 
 /**
  * Menú lateral de escritorio (en teléfono lo reemplaza `MobileTabBar`).
- * Tres grupos — Operación, Tienda y Negocio —, aviso rojo con las
- * devoluciones por responder y, abajo, si la tienda está abierta y la cuenta.
+ * Tres grupos — Operación, Tienda y Negocio —, avisos rojos con lo que espera
+ * al equipo (mensajes, comprobantes por validar, devoluciones) y, abajo, si la
+ * tienda está abierta y la cuenta.
  * Qué ítems aparecen lo decide `lib/nav-access.ts` según los roles.
  */
 export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
-  const { pendingChats, pendingReturns, storeStatus } = usePanelCounts();
+  const counts = usePanelCounts();
+  const { storeStatus } = counts;
   const roles = user?.roles ?? [];
 
   const groups = PANEL_NAV.map((group) => ({
@@ -57,7 +60,7 @@ export function AppSidebar() {
             </div>
             {group.items.map((item) => {
               const active = isNavItemActive(item, pathname);
-              const badge = item.key === "devoluciones" ? pendingReturns : item.key === "conversaciones" ? pendingChats : 0;
+              const { count: badge, label: badgeLabel } = navBadge(item.key, counts);
               return (
                 <Link
                   key={item.key}
@@ -74,7 +77,7 @@ export function AppSidebar() {
                   <span className="flex-1">{item.label}</span>
                   {badge > 0 && (
                     <span
-                      aria-label={`${badge} por responder`}
+                      aria-label={`${badge} ${badgeLabel}`}
                       className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c4332a] px-1 text-xs font-bold text-white"
                     >
                       {badge}

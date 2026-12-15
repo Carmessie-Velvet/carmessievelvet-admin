@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchBlob } from "@/lib/api-client";
+import { isBalanceOverdue } from "@/lib/order-view";
 import type { PaginatedResult } from "@/types/catalog";
 import type {
   ApiAdminOrderShipment,
@@ -25,8 +26,20 @@ export interface CancelOrderOptions {
   amount?: number;
 }
 
+/** Lo que los apartados por transferencia le piden hoy al equipo (ver `TransferStage` en `lib/order-view.ts`). */
+export interface TransferWork {
+  /** Registrados por el asistente, sin confirmar. */
+  drafts: number;
+  /** Comprobantes de anticipo o de saldo subidos y sin validar. */
+  receipts: number;
+  /** Listos, con el plazo sin recargo ya vencido. */
+  overdue: number;
+}
+
 export interface OrderService {
   getOrders(): Promise<ApiOrder[]>;
+  /** Los pendientes de los apartados, para los avisos del panel: tres llamadas ligeras (dos `limit=1` y una página de los «listos»). */
+  getTransferWork(): Promise<TransferWork>;
   getOrder(id: string): Promise<ApiOrder>;
   /**
    * Las órdenes de una clienta, de cualquier estatus: las que llevan su correo y,
@@ -223,6 +236,22 @@ export class RestOrderService implements OrderService {
       )
     );
     return [...first.items, ...restPages.flatMap((page) => page.items)];
+  }
+
+  async getTransferWork(): Promise<TransferWork> {
+    const base = "/v1/orders?paymentMode=TRANSFER";
+    const [drafts, receipts, ready] = await Promise.all([
+      apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=PENDING_APPROVAL&limit=1`),
+      apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=DEPOSIT_UNDER_REVIEW&status=BALANCE_UNDER_REVIEW&limit=1`),
+      // Los «listos» se traen completos (una página de 100): la API no filtra por plazo vencido.
+      apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=READY&limit=100`),
+    ]);
+    const now = new Date();
+    return {
+      drafts: drafts.total,
+      receipts: receipts.total,
+      overdue: ready.items.filter((o) => isBalanceOverdue(o, now)).length,
+    };
   }
 
   async getOrder(id: string): Promise<ApiOrder> {
