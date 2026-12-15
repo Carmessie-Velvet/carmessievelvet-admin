@@ -4,12 +4,11 @@ import { TRANSFER_OPEN_STATUSES } from "@/lib/order-view";
 import type { ApiOrder, ApiOrderPayment, OrderStatus } from "@/types/orders";
 
 /**
- * Los cinco momentos de un apartado por transferencia, de que lo registran hasta
+ * Los cuatro momentos de un apartado por transferencia, de que lo registran hasta
  * que sale su envío. Cada uno dice quién lo mueve para que, de un vistazo, se
  * sepa si toca al equipo o espera a la clienta.
  */
 export const TRANSFER_STEPS: { name: string; how: string }[] = [
-  { name: "Confirmar", how: "Lo confirmas tú" },
   { name: "Anticipo", how: "Ella paga, tú validas" },
   { name: "Elaboración", how: "La marcas lista tú" },
   { name: "Liquidación", how: "Ella paga, tú validas" },
@@ -17,12 +16,11 @@ export const TRANSFER_STEPS: { name: string; how: string }[] = [
 ];
 
 const STEP_BY_STATUS: Partial<Record<OrderStatus, number>> = {
-  PENDING_APPROVAL: 0,
-  AWAITING_DEPOSIT: 1,
-  DEPOSIT_UNDER_REVIEW: 1,
-  RESERVED: 2,
-  READY: 3,
-  BALANCE_UNDER_REVIEW: 3,
+  AWAITING_DEPOSIT: 0,
+  DEPOSIT_UNDER_REVIEW: 0,
+  RESERVED: 1,
+  READY: 2,
+  BALANCE_UNDER_REVIEW: 2,
 };
 
 /** En cuál de {@link TRANSFER_STEPS} va un apartado abierto; `null` si ya no está abierto (liquidado o cancelado). */

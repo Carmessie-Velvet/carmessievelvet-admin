@@ -28,8 +28,6 @@ export interface CancelOrderOptions {
 
 /** Lo que los apartados por transferencia le piden hoy al equipo (ver `TransferStage` en `lib/order-view.ts`). */
 export interface TransferWork {
-  /** Registrados por el asistente, sin confirmar. */
-  drafts: number;
   /** Comprobantes de anticipo o de saldo subidos y sin validar. */
   receipts: number;
   /** Listos, con el plazo sin recargo ya vencido. */
@@ -247,15 +245,13 @@ export class RestOrderService implements OrderService {
 
   async getTransferWork(): Promise<TransferWork> {
     const base = "/v1/orders?paymentMode=TRANSFER";
-    const [drafts, receipts, ready] = await Promise.all([
-      apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=PENDING_APPROVAL&limit=1`),
+    const [receipts, ready] = await Promise.all([
       apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=DEPOSIT_UNDER_REVIEW&status=BALANCE_UNDER_REVIEW&limit=1`),
       // Los «listos» se traen completos (una página de 100): la API no filtra por plazo vencido.
       apiFetch<PaginatedResult<ApiOrder>>(`${base}&status=READY&limit=100`),
     ]);
     const now = new Date();
     return {
-      drafts: drafts.total,
       receipts: receipts.total,
       overdue: ready.items.filter((o) => isBalanceOverdue(o, now)).length,
     };

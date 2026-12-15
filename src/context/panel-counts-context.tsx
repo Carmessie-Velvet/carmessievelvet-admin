@@ -24,8 +24,6 @@ export interface PanelCounts {
   pendingReturns: number;
   /** Conversaciones de WhatsApp que pasaron a una persona y esperan respuesta. */
   pendingChats: number;
-  /** Apartados que registró el asistente y esperan que una persona los confirme. */
-  draftOrders: number;
   /** Comprobantes (de anticipo o de saldo) que la clienta subió y falta validar. */
   receiptsToReview: number;
   /** Apartados listos cuya clienta ya pasó su plazo sin recargo. */
@@ -38,7 +36,6 @@ export interface PanelCounts {
 const PanelCountsContext = createContext<PanelCounts>({
   pendingReturns: 0,
   pendingChats: 0,
-  draftOrders: 0,
   receiptsToReview: 0,
   overdueBalances: 0,
   storeStatus: null,
@@ -48,19 +45,18 @@ const PanelCountsContext = createContext<PanelCounts>({
 const CHATS_REFRESH_MS = 30_000;
 const REFRESH_MS = 60_000;
 
-/** Lo que pide atención en Órdenes (apartados): lo que se confirma o se valida. */
-export function ordersAttention(counts: Pick<PanelCounts, "draftOrders" | "receiptsToReview">): number {
-  return counts.draftOrders + counts.receiptsToReview;
+/** Lo que pide atención en Órdenes (apartados): los comprobantes por validar. */
+export function ordersAttention(counts: Pick<PanelCounts, "receiptsToReview">): number {
+  return counts.receiptsToReview;
 }
 
 /** Todo lo que hoy espera a una persona del equipo (lo que cuenta la campana y el título de la pestaña). */
 export function totalAttention(
-  counts: Pick<PanelCounts, "pendingChats" | "pendingReturns" | "draftOrders" | "receiptsToReview" | "overdueBalances">
+  counts: Pick<PanelCounts, "pendingChats" | "pendingReturns" | "receiptsToReview" | "overdueBalances">
 ): number {
   return (
     counts.pendingChats +
     counts.pendingReturns +
-    counts.draftOrders +
     counts.receiptsToReview +
     counts.overdueBalances
   );
@@ -70,7 +66,6 @@ export function PanelCountsProvider({ children }: { children: React.ReactNode })
   const { user } = useAuth();
   const [pendingReturns, setPendingReturns] = useState(0);
   const [pendingChats, setPendingChats] = useState(0);
-  const [draftOrders, setDraftOrders] = useState(0);
   const [receiptsToReview, setReceiptsToReview] = useState(0);
   const [overdueBalances, setOverdueBalances] = useState(0);
   const [storeStatus, setStoreStatus] = useState<ApiStoreStatus | null>(null);
@@ -121,7 +116,6 @@ export function PanelCountsProvider({ children }: { children: React.ReactNode })
         try {
           const work = await orderService.getTransferWork();
           if (!cancelled) {
-            setDraftOrders(work.drafts);
             setReceiptsToReview(work.receipts);
             setOverdueBalances(work.overdue);
           }
@@ -162,7 +156,7 @@ export function PanelCountsProvider({ children }: { children: React.ReactNode })
 
   // El conteo también va en el título de la pestaña — «(3) Carmessie Velvet…» —,
   // para verlo con el panel abierto en otra pestaña.
-  const total = totalAttention({ pendingChats, pendingReturns, draftOrders, receiptsToReview, overdueBalances });
+  const total = totalAttention({ pendingChats, pendingReturns, receiptsToReview, overdueBalances });
   useEffect(() => {
     const prefix = total > 0 ? `(${total}) ` : "";
     const strip = (title: string) => title.replace(/^\(\d+\)\s/, "");
@@ -185,13 +179,12 @@ export function PanelCountsProvider({ children }: { children: React.ReactNode })
     () => ({
       pendingReturns,
       pendingChats,
-      draftOrders,
       receiptsToReview,
       overdueBalances,
       storeStatus,
       refresh,
     }),
-    [pendingReturns, pendingChats, draftOrders, receiptsToReview, overdueBalances, storeStatus, refresh]
+    [pendingReturns, pendingChats, receiptsToReview, overdueBalances, storeStatus, refresh]
   );
 
   return <PanelCountsContext.Provider value={value}>{children}</PanelCountsContext.Provider>;
