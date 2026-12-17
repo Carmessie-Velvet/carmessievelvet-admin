@@ -21,7 +21,7 @@ export function MobileHeader() {
   const showBell = isNavItemVisible("/avisos", user?.roles ?? []);
 
   return (
-    <header className="flex items-center justify-between bg-sidebar px-4 py-3 md:hidden">
+    <header className="flex h-(--mobile-header-h) shrink-0 items-center justify-between bg-sidebar px-4 md:hidden">
       <Image
         src="/brand/carmessie-mark-white.png"
         alt="Carmessie Velvet"
