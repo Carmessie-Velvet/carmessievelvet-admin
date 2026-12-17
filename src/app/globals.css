@@ -171,3 +171,11 @@
     }
   }
 }
+
+/* Alto de las barras fijas del teléfono: lo usan el encabezado y las pantallas
+   que ocupan todo el alto entre las dos (el chat). Si cambia la barra de abajo
+   (MobileTabBar), se ajusta aquí. */
+:root {
+  --mobile-header-h: 4.25rem;
+  --mobile-tabbar-h: calc(3.4375rem + max(0.75rem, env(safe-area-inset-bottom)));
+}

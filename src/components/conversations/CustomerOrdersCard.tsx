@@ -89,18 +89,34 @@ export function CustomerOrdersCard({ phone }: { phone: string }) {
   const searchHref = `/ordenes?vista=all&buscar=${encodeURIComponent(phone.replace(/\D/g, "").slice(-10))}`;
 
   return (
-    <Card className="gap-2 px-4 py-3" aria-label="Pedidos y apartados de esta clienta">
+    <Card className="shrink-0 gap-2 px-4 py-3 max-md:gap-1 max-md:px-3 max-md:py-2" aria-label="Pedidos y apartados de esta clienta">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 className="flex items-center gap-1.5 text-[13px] font-black">
           <Package className="size-4 text-muted-foreground" aria-hidden="true" />
-          Pedidos y apartados de esta clienta
+          <span>
+            Pedidos y apartados<span className="max-md:hidden"> de esta clienta</span>
+          </span>
           {orders && orders.length > 0 && <span className="font-medium text-muted-foreground">· {orders.length}</span>}
         </h2>
-        {openCount > 0 && (
-          <span className="text-xs font-bold text-chip-amber-fg">
-            {openCount} {openCount === 1 ? "abierto" : "abiertos"}
-          </span>
-        )}
+        <span className="ml-auto flex items-center gap-2">
+          {openCount > 0 && (
+            <span className="text-xs font-bold text-chip-amber-fg">
+              {openCount} {openCount === 1 ? "abierto" : "abiertos"}
+            </span>
+          )}
+          {sorted.length > 0 && (
+            // Teléfono: abre y cierra desde el título para no gastar un renglón del chat.
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((v) => !v)}
+              className="-my-2 -mr-2 inline-flex size-10 items-center justify-center rounded-md text-primary md:hidden"
+              aria-label={expanded ? "Ver menos pedidos" : "Ver todos sus pedidos"}
+            >
+              <ChevronDown className={cn("size-5 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+            </button>
+          )}
+        </span>
       </div>
 
       {failed && !orders ? (
@@ -120,37 +136,37 @@ export function CustomerOrdersCard({ phone }: { phone: string }) {
         <p className="text-[13px] text-muted-foreground">Todavía no tiene apartados ni pedidos con este número.</p>
       ) : (
         <>
-          <ul className="flex flex-col divide-y divide-border">
+          <ul className={cn("flex flex-col divide-y divide-border", expanded && "max-md:max-h-[35dvh] max-md:overflow-y-auto max-md:overscroll-contain")}>
             {visible.map((order) => (
               <li key={order.id}>
                 <Link
                   href={`/ordenes/${order.id}`}
-                  className="flex items-start justify-between gap-3 py-2 hover:bg-muted/50"
+                  className={cn("flex items-start justify-between gap-3 py-2 hover:bg-muted/50", !expanded && "max-md:items-center max-md:py-1")}
                 >
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="text-sm font-extrabold">{order.orderNumber}</span>
                       <OrderStatusChip status={order.status} className="px-2 py-0 text-[11px]" />
                     </span>
-                    <span className="line-clamp-1 block text-xs text-muted-foreground">
+                    <span className={cn("line-clamp-1 block text-xs text-muted-foreground", !expanded && "max-md:hidden")}>
                       {order.items.map(itemLabel).join(" · ")}
                     </span>
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-sm font-bold">{formatCurrency(order.total)}</span>
-                    <span className="block text-xs text-muted-foreground">{timeAgo(order.createdAt).label}</span>
+                    <span className={cn("block text-xs text-muted-foreground", !expanded && "max-md:hidden")}>{timeAgo(order.createdAt).label}</span>
                   </span>
                 </Link>
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className={cn("flex flex-wrap items-center justify-between gap-2", !expanded && "max-md:hidden")}>
             {sorted.length > VISIBLE_COLLAPSED ? (
               <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((v) => !v)}
-                className="inline-flex h-9 items-center gap-1 rounded-md text-[13px] font-bold text-primary hover:underline md:h-8"
+                className="inline-flex h-9 items-center gap-1 rounded-md text-[13px] font-bold text-primary hover:underline max-md:invisible md:h-8"
               >
                 {expanded ? "Ver menos" : `Ver ${hidden === 1 ? "el otro" : `los otros ${hidden}`}`}
                 <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
