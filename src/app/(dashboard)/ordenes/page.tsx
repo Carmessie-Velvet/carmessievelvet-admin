@@ -22,6 +22,7 @@ import { formatCurrency } from "@/lib/format-currency";
 import { exportProductionReport } from "@/lib/export-production-report";
 import { matchesDueFilter, type DueFilter } from "@/lib/lead-time";
 import { apartadoNote } from "@/lib/apartado-row";
+import { buildRepeatIndex, previousOrdersLabel } from "@/lib/repeat-customer";
 import {
   compareByDue,
   DUE_TEXT_CLASS,
@@ -298,6 +299,8 @@ function OrdersView() {
   }, [router, canOperate]);
 
   const [now] = useState(() => new Date());
+  // Clientas que ya habían pedido (mismo teléfono o correo): una marca en su fila.
+  const repeatIndex = useMemo(() => buildRepeatIndex(orders ?? []), [orders]);
 
   // Cuántas veces ha comprado cada correo (para «primera compra» / «ya había comprado»).
   const paidCountByEmail = useMemo(() => {
@@ -971,6 +974,8 @@ function OrdersView() {
                 const isSel = selected.has(order.id);
                 const customer = order.shippingAddress?.fullName ?? order.customerName ?? "—";
                 const note = apartadoNote(order, now);
+                const repeat = repeatIndex.get(order.id);
+                const repeatTitle = repeat ? `Ya había pedido: ${previousOrdersLabel(repeat, 5)}` : undefined;
                 return (
                   <TableRow
                     key={order.id}
@@ -991,9 +996,19 @@ function OrdersView() {
                     <TableCell className="py-2.5">
                       <p className="font-extrabold">{order.orderNumber}</p>
                       <p className="max-w-32 truncate text-xs text-muted-foreground md:hidden">{customer}</p>
+                      {repeat && (
+                        <p className="mt-0.5 text-[11px] font-bold text-primary md:hidden" title={repeatTitle}>
+                          Recurrente
+                        </p>
+                      )}
                     </TableCell>
-                    <TableCell className="hidden max-w-56 truncate text-muted-foreground md:table-cell">
-                      {customer}
+                    <TableCell className="hidden max-w-56 text-muted-foreground md:table-cell">
+                      <p className="truncate">{customer}</p>
+                      {repeat && (
+                        <p className="truncate text-[11px] font-bold text-primary" title={repeatTitle}>
+                          Recurrente · pidió antes: {previousOrdersLabel(repeat, 2)}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
                       <StatusChip tone={isExpress(order) ? "blue" : "neutral"} className="px-2.5 py-0.5 text-xs">
