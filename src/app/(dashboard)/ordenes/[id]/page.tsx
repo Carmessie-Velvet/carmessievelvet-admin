@@ -37,6 +37,7 @@ import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDial
 import { ChangeOrderTrackingDialog } from "@/components/orders/ChangeOrderTrackingDialog";
 import { OrderProgress } from "@/components/orders/OrderProgress";
 import { OrderStatusChip } from "@/components/orders/OrderStatusChip";
+import { RepeatCustomerNote } from "@/components/orders/RepeatCustomerNote";
 import { OrderTimeline } from "@/components/orders/OrderTimeline";
 import { formatCurrency } from "@/lib/format-currency";
 import {
@@ -1469,6 +1470,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 !samePhone(order.shippingAddress?.phone, order.customerPhone) && (
                   <p className="text-muted-foreground">{order.shippingAddress?.phone ?? "—"}</p>
                 )}
+              <RepeatCustomerNote order={order} />
               {buyerNotes.length > 0 && (
                 <p className="mt-2 rounded-xl bg-muted/50 px-3 py-2 text-muted-foreground">
                   <span className="font-bold text-foreground">Nota de la clienta: </span>
