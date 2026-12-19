@@ -32,7 +32,7 @@ import { ApiError } from "@/lib/api-client";
 import { formatPhone } from "@/lib/conversation-view";
 import { formatCurrency } from "@/lib/format-currency";
 import { channelLabel } from "@/lib/order-view";
-import { transferNextStep, transferStepIndex } from "@/lib/transfer-flow";
+import { isFullyPaid, transferNextStep, transferStepIndex } from "@/lib/transfer-flow";
 import { cn } from "@/lib/utils";
 import { orderService } from "@/services/order-service";
 import type { ApiOrder, ApiOrderLink, ApiOrderPayment } from "@/types/orders";
@@ -127,18 +127,22 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
   }
 
   async function markReady() {
+    const paidInFull = isFullyPaid(order);
     const confirmed = await confirm({
       title: "¿La pieza ya está terminada?",
-      description:
-        "Se le avisa a la clienta por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo. No se puede deshacer.",
-      confirmLabel: "Sí, pedir liquidación",
+      description: paidInFull
+        ? "Ya pagó todo, envío incluido: se le avisa por WhatsApp, el pedido pasa a «Pagada» y toca preparar su envío. No se puede deshacer."
+        : "Se le avisa a la clienta por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo. No se puede deshacer.",
+      confirmLabel: paidInFull ? "Sí, pasar a pagada" : "Sí, pedir liquidación",
       cancelLabel: "Todavía no",
     });
     if (!confirmed) return;
     const updated = await run(
       "ready",
       () => orderService.markOrderReady(order.id),
-      "Listo: se le pidió a la clienta liquidar su saldo y ya corre su plazo."
+      paidInFull
+        ? "Listo: el pedido pasó a «Pagada»; toca preparar su envío."
+        : "Listo: se le pidió a la clienta liquidar su saldo y ya corre su plazo."
     );
     if (updated) onOrderChange(updated);
   }
@@ -250,7 +254,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
               {reviewing && (
                 <>
                   <Button className={cn(big, primaryCls)} disabled={busy !== null} onClick={() => void approve(reviewing)}>
-                    {reviewing.kind === "DEPOSIT" ? "Aprobar anticipo" : "Aprobar liquidación"}
+                    {reviewing.kind === "DEPOSIT" ? (reviewing.shipping > 0 ? "Aprobar pago completo" : "Aprobar anticipo") : "Aprobar liquidación"}
                   </Button>
                   <Button variant="outline" className={cn(big, quietCls)} disabled={busy !== null} onClick={() => setRejectTarget(reviewing)}>
                     Rechazar comprobante
@@ -259,7 +263,7 @@ export function TransferOrderCard({ order, canOperate, onOrderChange }: Transfer
               )}
               {order.status === "RESERVED" && (
                 <Button className={cn(big, primaryCls)} disabled={busy !== null} onClick={() => void markReady()}>
-                  Pieza lista · pedir liquidación
+                  {isFullyPaid(order) ? "Pieza lista · pasar a pagada" : "Pieza lista · pedir liquidación"}
                 </Button>
               )}
             </div>

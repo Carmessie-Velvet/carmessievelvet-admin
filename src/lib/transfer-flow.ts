@@ -60,6 +60,17 @@ function inDays(days: number): string {
   return `quedan ${days} ${days === 1 ? "día" : "días"}`;
 }
 
+/**
+ * Pagó todo con el primer comprobante (artículos + envío): lo aprobado ya cubre el total
+ * y el pedido ya trae su método de envío. No hay saldo que liquidar: al marcarla lista
+ * pasa directo a «Pagada».
+ */
+export function isFullyPaid(order: Pick<ApiOrder, "payments" | "shippingMethod" | "total">): boolean {
+  if (!order.shippingMethod) return false;
+  const approved = (order.payments ?? []).filter((p) => p.status === "APPROVED").reduce((sum, p) => sum + p.amount, 0);
+  return approved >= order.total - 0.005;
+}
+
 /** El comprobante más reciente que sigue por validar. */
 export function paymentUnderReview(order: Pick<ApiOrder, "payments">): ApiOrderPayment | null {
   const pending = (order.payments ?? []).filter((p) => p.status === "UNDER_REVIEW");
@@ -75,6 +86,8 @@ export function transferNextStep(order: ApiOrder, canOperate: boolean, now: Date
   if (order.paymentMode !== "TRANSFER" || !TRANSFER_OPEN_STATUSES.includes(order.status)) return null;
 
   const reviewing = paymentUnderReview(order);
+  // El primer comprobante trae el envío cuando eligió pagar todo desde el inicio.
+  const fullPlan = reviewing?.kind === "DEPOSIT" && (reviewing.shipping ?? 0) > 0;
   // Quien no opera órdenes (Atención al cliente) ve en qué va, sin acciones ni instrucciones.
   switch (order.status) {
     case "PENDING_APPROVAL":
@@ -102,14 +115,20 @@ export function transferNextStep(order: ApiOrder, canOperate: boolean, now: Date
       return {
         tone: canOperate ? "dark" : "light",
         kicker: canOperate ? "Te toca" : "Por validar",
-        title: `${canOperate ? "Valida el anticipo" : "Anticipo por validar"}${reviewing ? ` de ${formatCurrency(reviewing.amount)}` : ""}`,
+        title: `${canOperate ? (fullPlan ? "Valida el pago completo" : "Valida el anticipo") : fullPlan ? "Pago completo por validar" : "Anticipo por validar"}${reviewing ? ` de ${formatCurrency(reviewing.amount)}` : ""}`,
         body: canOperate
-          ? "Revisa en tu banco que la transferencia haya entrado por ese monto y que el comprobante coincida. Al aprobarlo, el pedido queda apartado y empieza a correr su plazo de elaboración. Si no coincide, recházalo con el motivo: ella lo ve y sube otro."
+          ? (fullPlan
+              ? "Eligió pagar todo desde el inicio: ese monto incluye las piezas y su envío. "
+              : "") +
+            "Revisa en tu banco que la transferencia haya entrado por ese monto y que el comprobante coincida. Al aprobarlo, el pedido queda apartado y empieza a correr su plazo de elaboración" +
+            (fullPlan ? "; no tendrá saldo que liquidar. " : ". ") +
+            "Si no coincide, recházalo con el motivo: ella lo ve y sube otro."
           : "La clienta ya subió su comprobante. Lo atiende el equipo de operación.",
         reviewing,
       };
 
     case "RESERVED": {
+      const paidInFull = isFullyPaid(order);
       const due = promisedDate(order);
       const days = due ? calendarDays(due, now) : null;
       const late = days !== null && days < 0;
@@ -119,9 +138,13 @@ export function transferNextStep(order: ApiOrder, canOperate: boolean, now: Date
         title: canOperate ? "En elaboración: márcala lista al terminarla" : "En elaboración",
         body:
           (due && days !== null ? `Entrega prometida: ${long(due)} (${inDays(days)}). ` : "") +
-          (canOperate
-            ? "Al marcarla lista se le avisa a la clienta por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo."
-            : "Cuando esté terminada, el equipo de operación le pide a la clienta que liquide."),
+          (paidInFull
+            ? canOperate
+              ? "Ya pagó todo, envío incluido: al marcarla lista se le avisa por WhatsApp, el pedido pasa a «Pagada» y toca preparar su envío. No tiene nada que liquidar."
+              : "Ya pagó todo, envío incluido. Cuando esté terminada, el equipo de operación prepara su envío."
+            : canOperate
+              ? "Al marcarla lista se le avisa a la clienta por WhatsApp que ya puede liquidar su saldo y empieza a correr su plazo."
+              : "Cuando esté terminada, el equipo de operación le pide a la clienta que liquide."),
         reviewing: null,
       };
     }
