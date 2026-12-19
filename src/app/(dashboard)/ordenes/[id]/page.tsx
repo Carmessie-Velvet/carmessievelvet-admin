@@ -31,6 +31,8 @@ import { useOrderNeighbors } from "@/hooks/use-order-neighbors";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TransferOrderCard } from "@/components/orders/TransferOrderCard";
+import { ShipmentGroupCard } from "@/components/orders/ShipmentGroupCard";
+import { guideComesFromBase, pendingGroupOrders } from "@/lib/shipment-group";
 import { RefundDialog, type RefundPayload } from "@/components/orders/RefundDialog";
 import { ChangeVariantDialog } from "@/components/orders/ChangeVariantDialog";
 import { ChangeOrderEmailDialog } from "@/components/orders/ChangeOrderEmailDialog";
@@ -631,8 +633,17 @@ function OrderDetail({ orderId }: { orderId: string }) {
   const systemNotes = notesInfo.lines.filter((l) => l.kind === "system");
   const timeline = buildOrderTimeline(order);
   const notesDirty = adminNotesDraft !== (order.adminNotes ?? "");
+  // Envío conjunto: un pedido unido no genera guía (sale desde el base) y el base
+  // espera a que todos los del paquete estén pagados.
+  const guideBase = guideComesFromBase(order);
+  const groupPending = pendingGroupOrders(order);
+  const groupBlocksGuide = Boolean(guideBase) || groupPending.length > 0;
   const showQuoteTools =
-    canOperate && automated && !order.shipment && SHIPMENT_ELIGIBLE_STATUSES.includes(order.status);
+    canOperate &&
+    automated &&
+    !order.shipment &&
+    !guideBase &&
+    SHIPMENT_ELIGIBLE_STATUSES.includes(order.status);
   const canDownloadGuide = Boolean(order.shipment);
   const carrierLabel = order.carrier ?? (automated ? "Estafeta" : "Correos de México");
   // Un apartado aún no tiene método de envío (la clienta lo elige al liquidar): ni chip de paquetería, ni guía, ni costo de envío.
@@ -719,11 +730,17 @@ function OrderDetail({ orderId }: { orderId: string }) {
       ? "Revisa el motivo en la solicitud y respóndele. No hace falta marcar la orden como entregada."
       : "La revisa el equipo de operación.";
   } else if (automated) {
-    if (order.status === "PAID" || (order.status === "PROCESSING" && !order.shipment)) {
+    if (guideBase && (order.status === "PAID" || order.status === "PROCESSING")) {
+      nextKind = "light";
+      nextTitle = `La guía sale con ${guideBase.orderNumber}`;
+      nextBody = `Este pedido viaja en el paquete de ${guideBase.orderNumber}: genera la guía desde ese pedido y aquí se refleja sola.`;
+    } else if (order.status === "PAID" || (order.status === "PROCESSING" && !order.shipment)) {
       nextKind = canOperate ? "dark" : "light";
       nextTitle = canOperate ? "Cuando esté cosida, genera la guía" : "Todavía no hay guía";
       nextBody = canOperate
-        ? "Primero cotiza y elige paquetería. La clienta ya pagó el envío: el precio de abajo es lo que Enviatodo te cobra a ti. Al generarla, la orden pasa sola a “En proceso”."
+        ? groupPending.length > 0
+          ? `Falta que se pague ${groupPending.map((l) => l.orderNumber).join(", ")} para enviar todo junto. Cuando esté pagado genera la guía, o sepáralo del envío en la tarjeta «Envío conjunto».`
+          : "Primero cotiza y elige paquetería. La clienta ya pagó el envío: el precio de abajo es lo que Enviatodo te cobra a ti. Al generarla, la orden pasa sola a “En proceso”."
         : "La genera el equipo de operación.";
     } else if (order.status === "PROCESSING") {
       nextKind = "dark";
@@ -898,6 +915,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
           {order.paymentMode === "TRANSFER" && (
             <TransferOrderCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
           )}
+          {order.paymentMode === "TRANSFER" && (
+            <ShipmentGroupCard order={order} canOperate={canOperate} onOrderChange={setOrder} />
+          )}
           {stepIndex >= 0 && !transferOpen && (
             <Card className="px-4 py-3 md:px-5">
               <OrderProgress stepIndex={stepIndex} express={automated} />
@@ -1014,7 +1034,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 {quotes !== null && (
                   <Button
                     type="button"
-                    disabled={shipmentBusy || !packages || (quotes.length > 0 && !selectedQuote)}
+                    disabled={
+                      shipmentBusy || !packages || groupBlocksGuide || (quotes.length > 0 && !selectedQuote)
+                    }
                     className={cn(primaryBtn, "w-fit")}
                     onClick={generateShipment}
                   >
