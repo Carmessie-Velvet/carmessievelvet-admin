@@ -253,8 +253,35 @@ export interface ApiOrder {
    * comprador nunca la ve.
    */
   emailResends?: OrderEmailResend[];
+  /**
+   * Envío conjunto (2026-12-19): el pedido base al que se unió este (viaja en
+   * su paquete) y los pedidos unidos a este (si es el base). Solo vienen en
+   * `GET /orders/:id` y en las respuestas de unir/separar; `undefined` en el listado.
+   */
+  shipWith?: ShipmentGroupLink;
+  joinedOrders?: ShipmentGroupLink[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ShipmentGroupLink {
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+}
+
+/** Un paquete al que se puede unir un pedido (`GET /orders/:id/join-candidates`). */
+export interface JoinShipmentCandidate {
+  /** Id del pedido base del paquete. */
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+  /** Prendas que ya lleva el paquete. */
+  groupPieces: number;
+  /** Prendas del pedido que se quiere unir. */
+  pieces: number;
+  maxPieces: number;
+  fits: boolean;
 }
 
 /** Una corrección de talla/color — en un set, una fila por cada prenda que cambió. */
@@ -550,6 +577,8 @@ export interface CreateManualOrderPayload {
   email?: string;
   channel: "WHATSAPP" | "INSTAGRAM" | "ADMIN";
   notes?: string;
+  /** Enviar junto con un pedido anterior de la misma clienta que aún no sale. */
+  shipWithOrderId?: string;
 }
 
 export interface CancelTransferOrderPayload {

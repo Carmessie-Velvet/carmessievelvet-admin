@@ -16,6 +16,7 @@ import type {
   OrderStatus,
   RefundMode,
   ReturnRequestStatus,
+  JoinShipmentCandidate,
 } from "@/types/orders";
 import type { ApiShipmentQuote } from "@/types/shipping";
 
@@ -162,6 +163,12 @@ export interface OrderService {
   approvePayment(orderId: string, paymentId: string): Promise<ApiOrder>;
   rejectPayment(orderId: string, paymentId: string, reason: string): Promise<ApiOrder>;
   markOrderReady(id: string): Promise<ApiOrder>;
+  /** Envío conjunto: los paquetes de la misma clienta a los que se puede unir este pedido. */
+  getJoinCandidates(id: string): Promise<JoinShipmentCandidate[]>;
+  /** Une este pedido al paquete de `withOrderId` (avisa a la clienta por WhatsApp y correo). */
+  joinShipment(id: string, withOrderId: string): Promise<ApiOrder>;
+  /** Saca este pedido de su paquete; desde el base, deshace todo el paquete. */
+  leaveShipment(id: string): Promise<ApiOrder>;
   /** Confirma un apartado que registró el asistente (por confirmar): emite el enlace (una sola vez) y avisa a la clienta. */
   confirmOrderDraft(id: string): Promise<{ order: ApiOrder; link: ApiOrderLink }>;
   /** Cancela un apartado abierto: no toca Stripe; el reembolso manual solo se registra. */
@@ -211,6 +218,21 @@ export class RestOrderService implements OrderService {
 
   markOrderReady(id: string) {
     return apiFetch<ApiOrder>(`/v1/orders/${id}/ready`, { method: "POST" });
+  }
+
+  getJoinCandidates(id: string) {
+    return apiFetch<JoinShipmentCandidate[]>(`/v1/orders/${id}/join-candidates`);
+  }
+
+  joinShipment(id: string, withOrderId: string) {
+    return apiFetch<ApiOrder>(`/v1/orders/${id}/join-shipment`, {
+      method: "POST",
+      body: JSON.stringify({ withOrderId }),
+    });
+  }
+
+  leaveShipment(id: string) {
+    return apiFetch<ApiOrder>(`/v1/orders/${id}/join-shipment`, { method: "DELETE" });
   }
 
   cancelTransferOrder(id: string, payload: CancelTransferOrderPayload) {
